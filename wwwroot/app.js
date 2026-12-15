@@ -26,6 +26,8 @@ $('#auth-form').onsubmit=async ev=>{ev.preventDefault();$('#auth-error').textCon
   $('#password').value='';await session();await start();
 }catch(e){$('#auth-error').textContent=e.message}finally{$('#auth-submit').disabled=false}};
 $('#copy-user-id').onclick=async()=>{if(!user)return;try{await navigator.clipboard.writeText(user.id);toast('Account ID copied. Share it only with people you want to collaborate with.')}catch{prompt('Copy your account ID:',user.id)}};
+$('#password-form').onsubmit=async ev=>{ev.preventDefault();try{await request('/api/account/change-password','POST',{currentPassword:$('#old-password').value,newPassword:$('#new-password').value});$('#old-password').value='';$('#new-password').value='';await session();toast('Password updated; older sessions were revoked.')}catch(e){toast(e.message)}};
+$('#export-data').onclick=async()=>{try{const data=await request('/api/account/export');const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=el('a');a.href=url;a.download='walter-budget-export-'+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000)}catch(e){toast(e.message)}};
 $('#logout').onclick=async()=>{try{await request('/api/auth/logout','POST');await session();showAuth()}catch(e){toast(e.message)}};
 $('#create-workspace').onclick=async()=>{const name=prompt('New workspace name:');if(!name?.trim())return;try{const ws=await request('/api/workspaces','POST',{name:name.trim()});await loadWorkspaces(ws.id)}catch(e){toast(e.message)}};
 $('#workspace-select').onchange=()=>openWorkspace($('#workspace-select').value);
