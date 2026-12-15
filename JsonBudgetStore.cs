@@ -72,7 +72,7 @@ public sealed class JsonBudgetStore {
     private static bool CanEdit(Workspace ws, string id) => Role(ws, id) is "Owner" or "Editor";
     private static object WorkspaceView(Workspace ws, string userId, Accounts accounts) => new {
         ws.Id, ws.Name, ws.Plan, role = Role(ws, userId),
-        maxBudgets = ws.Plan switch { "Team" => 100, "Pro" => 25, _ => 4 },
+        maxBudgets = ws.Plan switch { "Team" => 100, "Pro" => 25, _ => 10 },
         maxMembers = ws.Plan switch { "Team" => 20, "Pro" => 5, _ => 2 },
         members = ws.Members.Select(m => new {
             m.UserId, m.Role,
@@ -126,12 +126,12 @@ public sealed class JsonBudgetStore {
         } finally { _gate.Release(); }
     }
 
-    public async Task<object> CreateWorkspaceAsync(string id, string name) {
+    public async Task<object?> CreateWorkspaceAsync(string id, string name) {
         await _gate.WaitAsync();
         try {
             var a = await AccountsUnsafe();
             if (!a.Users.Any(u => u.Id == id)) throw new InvalidOperationException("Unknown account.");
-            if (a.Workspaces.Count(w => w.OwnerId == id) >= 20) throw new InvalidOperationException("Workspace ownership limit reached.");
+            if (a.Workspaces.Count(w => w.OwnerId == id) >= 20) return null;
             var ws = new Workspace {
                 Name = name, OwnerId = id,
                 Members = [new WorkspaceMember { UserId = id, Role = "Owner" }]
@@ -186,7 +186,7 @@ public sealed class JsonBudgetStore {
             var item = budget?.Items.FirstOrDefault(i => i.Id == op.ItemId);
             switch (op.Type) {
                 case "addBudget":
-                    var quota = ws.Plan switch { "Team" => 100, "Pro" => 25, _ => 4 };
+                    var quota = ws.Plan switch { "Team" => 100, "Pro" => 25, _ => 10 };
                     if (book.Budgets.Count >= quota) return new(false, 400, "Budget limit reached for your plan.");
                     book.Budgets.Add(new BudgetCard { Name = "Budget " + (book.Budgets.Count + 1), Items = Enumerable.Range(0, 9).Select(_ => new BudgetItem()).ToList() });
                     break;
@@ -233,7 +233,7 @@ public sealed class JsonBudgetStore {
         } finally { _gate.Release(); }
     }
 
-    public async Task<OperationResult> AddMemberAsync(string userId, string workspaceId, string email, string role) {
+    public async Task<OperationResult> AddMemberAsync(string userId, string workspaceId, string memberUserId, string role) {
         await _gate.WaitAsync();
         try {
             var a = await AccountsUnsafe();
@@ -241,8 +241,8 @@ public sealed class JsonBudgetStore {
             if (ws is null || Role(ws, userId) is null) return new(false, 404, "Workspace not found.");
             if (ws.OwnerId != userId) return new(false, 403, "Only the owner can manage members.");
             if (role is not ("Editor" or "Viewer")) return new(false, 400, "Select Editor or Viewer.");
-            var account = a.Users.FirstOrDefault(u => u.Email == email);
-            if (account is null) return new(false, 404, "The invited person must register first.");
+            var account = a.Users.FirstOrDefault(u => u.Id == memberUserId);
+            if (account is null) return new(false, 404, "This user ID does not belong to a registered account.");
             if (ws.Members.Any(m => m.UserId == account.Id)) return new(false, 409, "Already a member.");
             var limit = ws.Plan switch { "Team" => 20, "Pro" => 5, _ => 2 };
             if (ws.Members.Count >= limit) return new(false, 400, "Member limit reached for your plan.");
