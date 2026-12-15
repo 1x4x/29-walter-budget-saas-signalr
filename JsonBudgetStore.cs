@@ -1,6 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
-using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Identity;
 
 namespace WalterBudget;
 
@@ -82,6 +82,40 @@ public sealed class JsonBudgetStore {
     };
 
     public bool IsAdmin(AppUser u) => !string.IsNullOrWhiteSpace(_adminId) && string.Equals(u.Id, _adminId, StringComparison.Ordinal);
+
+
+    public async Task<AppUser?> ChangePasswordAsync(string userId, string currentPassword, string newPassword, IPasswordHasher<AppUser> hasher) {
+        await _gate.WaitAsync();
+        try {
+            var a = await AccountsUnsafe();
+            var u = a.Users.FirstOrDefault(x => x.Id == userId);
+            if (u is null || hasher.VerifyHashedPassword(u, u.PasswordHash, currentPassword) == PasswordVerificationResult.Failed)
+                return null;
+            u.PasswordHash = hasher.HashPassword(u, newPassword);
+            u.SecurityStamp = Guid.NewGuid().ToString("N"); // revoke all older auth cookies
+            await WriteUnsafe(_accountsPath, a);
+            return u;
+        } finally { _gate.Release(); }
+    }
+
+    public async Task<object?> ExportAccountAsync(string userId) {
+        await _gate.WaitAsync();
+        try {
+            var a = await AccountsUnsafe();
+            var u = a.Users.FirstOrDefault(x => x.Id == userId);
+            if (u is null) return null;
+            var owned = a.Workspaces.Where(w => w.OwnerId == userId).ToArray();
+            var output = new List<object>();
+            foreach (var ws in owned) {
+                var book = await BookUnsafe(ws);
+                output.Add(new {
+                    workspace = WorkspaceView(ws, userId, a),
+                    book.Month, book.Budgets, book.History
+                });
+            }
+            return new { exportedAt = DateTimeOffset.UtcNow, account = new { u.Id, u.Email, u.DisplayName }, ownedWorkspaces = output };
+        } finally { _gate.Release(); }
+    }
 
     public async Task<bool> IsAdminAsync(string id) {
         await _gate.WaitAsync();
