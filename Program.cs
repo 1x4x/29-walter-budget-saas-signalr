@@ -12,7 +12,7 @@ builder.Services.AddSignalR(o => { o.MaximumReceiveMessageSize = 4096; });
 builder.Services.AddSingleton<JsonBudgetStore>();
 builder.Services.AddSingleton<PresenceRegistry>();
 builder.Services.AddSingleton<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
-builder.Services.AddAntiforgery(options => { options.HeaderName = "X-CSRF-TOKEN"; options.Cookie.Name = "__Host-WalterCSRF"; options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always; options.Cookie.SameSite = SameSiteMode.Strict; });
+builder.Services.AddAntiforgery(options => { options.HeaderName = "X-CSRF-TOKEN"; options.Cookie.Name = builder.Environment.IsDevelopment() ? "WalterCSRF.Dev" : "__Host-WalterCSRF"; options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always; options.Cookie.SameSite = SameSiteMode.Strict; });
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options => {
         options.Cookie.Name = "WalterBudget.Auth";
@@ -44,8 +44,7 @@ app.UseAuthorization();
 // Browser state-changing API calls require an anti-forgery token issued by /api/session.
 app.Use(async (http, next) => {
     if (http.Request.Path.StartsWithSegments("/api") &&
-        HttpMethods.IsPost(http.Request.Method) || http.Request.Path.StartsWithSegments("/api") &&
-        (HttpMethods.IsPut(http.Request.Method) || HttpMethods.IsPatch(http.Request.Method) || HttpMethods.IsDelete(http.Request.Method))) {
+        (HttpMethods.IsPost(http.Request.Method) || HttpMethods.IsPut(http.Request.Method) || HttpMethods.IsPatch(http.Request.Method) || HttpMethods.IsDelete(http.Request.Method))) {
         var antiforgery = http.RequestServices.GetRequiredService<IAntiforgery>();
         if (!await antiforgery.IsRequestValidAsync(http)) { http.Response.StatusCode = 400; await http.Response.WriteAsync("Invalid security token."); return; }
     }
@@ -90,7 +89,8 @@ app.MapGet("/api/workspaces", async (ClaimsPrincipal user, JsonBudgetStore store
 
 app.MapPost("/api/workspaces", async (NameRequest req, ClaimsPrincipal user, JsonBudgetStore store) => {
     if (string.IsNullOrWhiteSpace(req.Name) || req.Name.Length > 80) return Results.BadRequest("Invalid workspace name.");
-    return Results.Ok(await store.CreateWorkspaceAsync(UserId(user), req.Name.Trim()));
+    var workspace = await store.CreateWorkspaceAsync(UserId(user), req.Name.Trim());
+    return workspace is null ? Results.BadRequest("Workspace limit reached.") : Results.Ok(workspace);
 }).RequireAuthorization();
 
 app.MapGet("/api/workspaces/{id}/board", async (string id, ClaimsPrincipal user, JsonBudgetStore store) => {
@@ -111,13 +111,20 @@ app.MapGet("/api/workspaces/{id}/history", async (string id, ClaimsPrincipal use
 }).RequireAuthorization();
 
 app.MapPost("/api/workspaces/{id}/members", async (string id, InviteRequest req, ClaimsPrincipal user, JsonBudgetStore store) => {
-    var result = await store.AddMemberAsync(UserId(user), id, (req.Email ?? "").Trim().ToLowerInvariant(), req.Role ?? "");
+    var result = await store.AddMemberAsync(UserId(user), id, (req.UserId ?? "").Trim(), req.Role ?? "");
     return result.Success ? Results.Ok() : Results.Json(new { error = result.Error }, statusCode: result.Status);
 }).RequireAuthorization();
 
-app.MapDelete("/api/workspaces/{id}/members/{memberId}", async (string id, string memberId, ClaimsPrincipal user, JsonBudgetStore store) => {
+app.MapDelete("/api/workspaces/{id}/members/{memberId}", async (string id, string memberId, ClaimsPrincipal user, JsonBudgetStore store, PresenceRegistry registry, Microsoft.AspNetCore.SignalR.IHubContext<BudgetHub> hub) => {
     var result = await store.RemoveMemberAsync(UserId(user), id, memberId);
-    return result.Success ? Results.NoContent() : Results.Json(new { error = result.Error }, statusCode: result.Status);
+    if (!result.Success) return Results.Json(new { error = result.Error }, statusCode: result.Status);
+    foreach (var connectionId in registry.ConnectionsFor(id, memberId)) {
+        await hub.Clients.Client(connectionId).SendAsync("AccessRevoked", id);
+        await hub.Groups.RemoveFromGroupAsync(connectionId, id);
+        registry.Remove(connectionId);
+    }
+    await hub.Clients.Group(id).SendAsync("PresenceChanged", registry.Snapshot(id));
+    return Results.NoContent();
 }).RequireAuthorization();
 
 app.MapGet("/api/admin/overview", async (ClaimsPrincipal user, JsonBudgetStore store) => {
