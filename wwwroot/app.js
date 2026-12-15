@@ -38,7 +38,7 @@ $('#invite-form').onsubmit=async ev=>{ev.preventDefault();try{await request('/ap
 
 async function start(){showApp();await loadWorkspaces()}
 async function loadWorkspaces(prefer){workspaces=await request('/api/workspaces');const select=$('#workspace-select');select.replaceChildren();for(const w of workspaces)select.add(new Option(w.name,w.id));
-  const target=prefer||workspace?.id||workspaces[0]?.id;if(target){select.value=target;await openWorkspace(target)}}
+  const wanted=prefer||workspace?.id;const target=workspaces.some(w=>w.id===wanted)?wanted:workspaces[0]?.id;if(target){select.value=target;await openWorkspace(target)}else{board=null;workspace=null;$('#boards').replaceChildren();toast('No available workspaces. Create one to begin.')}}
 async function openWorkspace(id){closeLive();workspace=workspaces.find(w=>w.id===id);if(!workspace)return;$('#workspace-select').value=id;await fetchBoard(true);await loadHistory();renderMembers();if(user?.isAdmin)await loadAdmin();openLive(id)}
 async function fetchBoard(force=false){if(!workspace)return;const id=workspace.id;const next=await request('/api/workspaces/'+id+'/board');if(workspace?.id!==id)return;workspace=next.workspace;
   board={month:next.month,revision:next.revision,budgets:next.budgets};
@@ -123,7 +123,7 @@ function openLive(id){const url=(location.protocol==='https:'?'wss://':'ws://')+
       case 'PresenceChanged':presence=data||[];$('#online-count').textContent=presence.length+' '+(presence.length===1?'person':'people')+' online';break;
       case 'CursorMoved':drawCursor(data);break;
       case 'CursorLeft':removeCursor(data);break;
-      case 'AccessRevoked':toast('Your access was revoked.');loadWorkspaces();break;
+      case 'AccessRevoked':toast('Your access was revoked.');closeLive();workspace=null;board=null;$('#boards').replaceChildren();loadWorkspaces();break;
     }}else if(msg.type===7){$('#live-indicator').textContent='● Reconnecting';ws.close()}
   }};
   ws.onclose=()=>{if(socket!==ws)return;$('#live-indicator').textContent='● Reconnecting';socketTimer=setTimeout(()=>{if(workspace?.id===id)openLive(id)},reconnectDelay);reconnectDelay=Math.min(reconnectDelay*2,12000)};
