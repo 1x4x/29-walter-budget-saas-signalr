@@ -43,7 +43,7 @@ async function openWorkspace(id){closeLive();workspace=workspaces.find(w=>w.id==
 async function fetchBoard(force=false){if(!workspace)return;const id=workspace.id;const next=await request('/api/workspaces/'+id+'/board');if(workspace?.id!==id)return;workspace=next.workspace;
   board={month:next.month,revision:next.revision,budgets:next.budgets};
   $('#month-label').textContent='Current month · '+board.month;$('#plan-badge').textContent=workspace.plan.toUpperCase()+' PLAN';$('#add-budget').disabled=workspace.role==='Viewer'||board.budgets.length>=workspace.maxBudgets;
-  if(!force && (writing || pending>0 || document.activeElement?.matches('.budget input'))){writing=true;return}
+  if(!force && (pending>0 || document.activeElement?.matches('.budget input'))){patchVisible();writing=true;return}
   renderBudgets();writing=false;
 }
 async function loadHistory(){if(!workspace)return;const id=workspace.id;history=await request('/api/workspaces/'+id+'/history');const s=$('#history-month'), prev=s.value;s.replaceChildren();const months=Object.keys(history).sort().reverse();if(!months.length)s.add(new Option('No archived months yet',''));for(const m of months)s.add(new Option(m,m));if(months.includes(prev))s.value=prev;showHistory()}
@@ -51,17 +51,33 @@ function showHistory(){const month=$('#history-month').value;const root=$('#hist
 function summaryFor(b){const costs=b.items.filter(i=>i.amount<0).reduce((s,i)=>s-i.amount,0);const paid=b.items.filter(i=>i.amount<0&&i.paid).reduce((s,i)=>s-i.amount,0);const total=b.items.reduce((s,i)=>s+i.amount,0);return {costs,paid,total}}
 function totals(box,b){const s=summaryFor(b);box.querySelector('[data-total-costs]').textContent=money(s.costs);box.querySelector('[data-total-paid]').textContent=money(s.paid);const sum=box.querySelector('[data-total-sum]');sum.textContent=money(s.total);sum.className=s.total<0?'negative':'positive'}
 function renderBudgets(){const root=$('#boards');root.replaceChildren();drawCards(root,board.budgets,false)}
+function patchVisible(){
+  // Update unrelated live fields without stealing a collaborator's keyboard focus.
+  for(const box of $('#boards').children){
+    const b=board.budgets.find(x=>x.id===box.dataset.budgetId);if(!b)continue;
+    const name=box.querySelector('[data-budget-name]');
+    if(name&&document.activeElement!==name)name.value=b.name;
+    for(const row of box.querySelectorAll('[data-item-id]')){
+      const i=b.items.find(x=>x.id===row.dataset.itemId);if(!i)continue;
+      const title=row.querySelector('[data-item-name]'),amount=row.querySelector('[data-item-amount]'),check=row.querySelector('.paid-check');
+      if(title&&document.activeElement!==title)title.value=i.name;
+      if(amount&&document.activeElement!==amount){amount.value=i.amount===0?'':(i.amount>0?'+':'')+i.amount;amount.classList.toggle('negative',i.amount<0);amount.classList.toggle('positive',i.amount>=0)}
+      if(check&&document.activeElement!==check){check.checked=!!i.paid;check.hidden=i.amount>=0}
+    }
+    totals(box,b);
+  }
+}
 function field(value,label,css,disabled,onChange){const e=el('input',css);e.value=value;e.setAttribute('aria-label',label);e.disabled=disabled;if(onChange){e.addEventListener('input',()=>onChange(e.value));e.addEventListener('blur',()=>{flush();if(writing)syncLater()})}return e}
 function action(text,cls,title,fn){const b=el('button',cls,text);b.type='button';b.title=title;b.setAttribute('aria-label',title);b.onclick=fn;return b}
-function drawCards(root,budgets,readonly){for(const b of budgets){const canEdit=!readonly&&workspace.role!=='Viewer';const box=el('section','budget glass'), head=el('div','budget-head');head.append(field(b.name,'Budget name','budget-name',!canEdit,value=>{b.name=value;scheduleOp('budget:'+b.id,{type:'renameBudget',budgetId:b.id,value})}));if(canEdit)head.append(action('×','danger round','Remove budget',()=>{if(confirm('Delete '+b.name+' and all items?'))op({type:'removeBudget',budgetId:b.id},true)}));box.append(head);
-   const itemList=el('div','items');b.items.forEach((i,j)=>{const row=el('div','item-row'),index=el('span','item-index',String(j+1));
+function drawCards(root,budgets,readonly){for(const b of budgets){const canEdit=!readonly&&workspace.role!=='Viewer';const box=el('section','budget glass'), head=el('div','budget-head');box.dataset.budgetId=b.id;const budgetName=field(b.name,'Budget name','budget-name',!canEdit,value=>{b.name=value;scheduleOp('budget:'+b.id,{type:'renameBudget',budgetId:b.id,value})});budgetName.dataset.budgetName='';head.append(budgetName);if(canEdit)head.append(action('×','danger round','Remove budget',()=>{if(confirm('Delete '+b.name+' and all items?'))op({type:'removeBudget',budgetId:b.id},true)}));box.append(head);
+   const itemList=el('div','items');b.items.forEach((i,j)=>{const row=el('div','item-row'),index=el('span','item-index',String(j+1));row.dataset.itemId=i.id;
      const title=field(i.name,'Item '+(j+1)+' name','item-name',!canEdit,value=>{i.name=value;scheduleOp('item-name:'+i.id,{type:'renameItem',budgetId:b.id,itemId:i.id,value})});
-     title.placeholder='Income or cost';
+     title.dataset.itemName='';title.placeholder='Income or cost';
      const amount=field(i.amount===0?'':(i.amount>0?'+':'')+i.amount,'Amount for '+(i.name||'item '+(j+1)),'amount '+(i.amount<0?'negative':'positive'),!canEdit,value=>{
         const v=Number(value.trim().replace(',','.'));if(!Number.isFinite(v)||Math.abs(v)>1e12){amount.classList.add('invalid');return}
         amount.classList.remove('invalid');i.amount=Math.round(v*100)/100;if(i.amount>=0)i.paid=false;amount.classList.toggle('negative',i.amount<0);amount.classList.toggle('positive',i.amount>=0);check.checked=i.paid;check.hidden=i.amount>=0;totals(box,b);
         scheduleOp('item-amount:'+i.id,{type:'setAmount',budgetId:b.id,itemId:i.id,amount:i.amount});
-     });amount.inputMode='decimal';amount.placeholder='0';
+     });amount.dataset.itemAmount='';amount.inputMode='decimal';amount.placeholder='0';
      const check=el('input','paid-check');check.type='checkbox';check.checked=!!i.paid;check.hidden=i.amount>=0;check.disabled=!canEdit||i.amount>=0;check.setAttribute('aria-label','Mark '+(i.name||'item')+' paid');check.onchange=()=>{i.paid=check.checked;totals(box,b);op({type:'setPaid',budgetId:b.id,itemId:i.id,paid:i.paid})};
      row.append(index,title,amount,check);
      if(canEdit)row.append(action('×','danger mini','Remove item',()=>{if((i.name||i.amount)&&!confirm('Delete '+(i.name||'this item')+'?'))return;op({type:'removeItem',budgetId:b.id,itemId:i.id},true)}));
@@ -84,7 +100,7 @@ async function op(payload,structural=false){if(!workspace||workspace.role==='Vie
   return commitQueue;
 }
 let syncTimer;
-function syncLater(){clearTimeout(syncTimer);syncTimer=setTimeout(async()=>{if(!workspace||pending||document.activeElement?.matches('.budget input')){writing=true;return}try{await fetchBoard(true);await loadHistory();renderMembers()}catch(e){toast(e.message)}},180)}
+function syncLater(){clearTimeout(syncTimer);syncTimer=setTimeout(async()=>{if(!workspace||pending){writing=true;return}try{const focused=!!document.activeElement?.matches('.budget input');await fetchBoard(!focused);if(!focused){await loadHistory();renderMembers()}}catch(e){toast(e.message)}},180)}
 // On blur, commit the most recent field value immediately and then accept remote updates.
 document.addEventListener('focusout',ev=>{if(ev.target.matches('.budget input')){const input=ev.target;syncLater()}});
 function flushKey(key){const entry=scheduled.get(key);if(!entry)return;clearTimeout(entry);scheduled.delete(key);if(inputOps.has(key))op(inputOps.get(key));inputOps.delete(key)}
