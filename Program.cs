@@ -5,9 +5,11 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
 using WalterBudget;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.Configure<ForwardedHeadersOptions>(options => { options.ForwardedHeaders = ForwardedHeaders.XForwardedProto; });
 builder.Services.AddSignalR(o => { o.MaximumReceiveMessageSize = 4096; });
 builder.Services.AddSingleton<JsonBudgetStore>();
 builder.Services.AddSingleton<PresenceRegistry>();
@@ -22,6 +24,16 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.ExpireTimeSpan = TimeSpan.FromDays(7);
         options.SlidingExpiration = true;
         options.LoginPath = "/";
+        options.Events.OnValidatePrincipal = async ctx => {
+            var id = ctx.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+            var stamp = ctx.Principal?.FindFirstValue("security-stamp");
+            var store = ctx.HttpContext.RequestServices.GetRequiredService<JsonBudgetStore>();
+            var current = string.IsNullOrEmpty(id) ? null : await store.FindUserAsync(id);
+            if (current is null || stamp != current.SecurityStamp) {
+                ctx.RejectPrincipal();
+                await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            }
+        };
         options.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = 401; return Task.CompletedTask; };
         options.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = 403; return Task.CompletedTask; };
     });
@@ -33,10 +45,24 @@ builder.Services.AddRateLimiter(options => {
 });
 
 var app = builder.Build();
+app.UseForwardedHeaders();
 if (!app.Environment.IsDevelopment()) { app.UseHsts(); app.UseHttpsRedirection(); }
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseRouting();
+app.Use(async (http, next) => {
+    if (http.Request.Path.StartsWithSegments("/hubs") && http.WebSockets.IsWebSocketRequest) {
+        var origin = http.Request.Headers.Origin.ToString();
+        var scheme = http.Request.IsHttps ? "https" : "http";
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var from) ||
+            !string.Equals(from.Authority, http.Request.Host.Value, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(from.Scheme, scheme, StringComparison.OrdinalIgnoreCase)) {
+            http.Response.StatusCode = 403;
+            return;
+        }
+    }
+    await next();
+});
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -82,6 +108,20 @@ app.MapPost("/api/auth/login", async (LoginRequest req, HttpContext http, JsonBu
 app.MapPost("/api/auth/logout", async (HttpContext http) => {
     await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     return Results.NoContent();
+}).RequireAuthorization();
+
+app.MapPost("/api/account/change-password", async (PasswordChangeRequest req, HttpContext http, JsonBudgetStore store, IPasswordHasher<AppUser> hasher) => {
+    if (string.IsNullOrWhiteSpace(req.CurrentPassword) || (req.NewPassword ?? "").Length is < 12 or > 200)
+        return Results.BadRequest("New password must be 12–200 characters.");
+    var changed = await store.ChangePasswordAsync(UserId(http.User), req.CurrentPassword, req.NewPassword!, hasher);
+    if (changed is null) return Results.BadRequest("Current password was incorrect.");
+    await SignIn(http, changed);
+    return Results.NoContent();
+}).RequireAuthorization().RequireRateLimiting("auth");
+
+app.MapGet("/api/account/export", async (ClaimsPrincipal user, JsonBudgetStore store) => {
+    var data = await store.ExportAccountAsync(UserId(user));
+    return data is null ? Results.NotFound() : Results.Ok(data);
 }).RequireAuthorization();
 
 app.MapGet("/api/workspaces", async (ClaimsPrincipal user, JsonBudgetStore store) =>
@@ -143,7 +183,8 @@ static async Task SignIn(HttpContext http, AppUser user) {
     var identity = new ClaimsIdentity(new[] {
         new Claim(ClaimTypes.NameIdentifier, user.Id),
         new Claim(ClaimTypes.Name, user.DisplayName),
-        new Claim(ClaimTypes.Email, user.Email)
+        new Claim(ClaimTypes.Email, user.Email),
+        new Claim("security-stamp", user.SecurityStamp)
     }, CookieAuthenticationDefaults.AuthenticationScheme);
     await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
 }
