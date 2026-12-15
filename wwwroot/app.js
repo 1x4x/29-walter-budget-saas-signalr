@@ -124,6 +124,7 @@ function openLive(id){const url=(location.protocol==='https:'?'wss://':'ws://')+
       case 'CursorMoved':drawCursor(data);break;
       case 'CursorLeft':removeCursor(data);break;
       case 'AccessRevoked':toast('Your access was revoked.');closeLive();workspace=null;board=null;$('#boards').replaceChildren();loadWorkspaces();break;
+      case 'CredentialsChanged':closeLive();session().then(()=>user?start():showAuth()).catch(()=>showAuth());break;
     }}else if(msg.type===7){$('#live-indicator').textContent='● Reconnecting';ws.close()}
   }};
   ws.onclose=()=>{if(socket!==ws)return;$('#live-indicator').textContent='● Reconnecting';socketTimer=setTimeout(()=>{if(workspace?.id===id)openLive(id)},reconnectDelay);reconnectDelay=Math.min(reconnectDelay*2,12000)};
