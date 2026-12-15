@@ -1,0 +1,15 @@
+# Private financial data, credentials, build output
+App_Data/
+Data/
+**/bin/
+**/obj/
+.vs/
+.vscode/
+*.user
+*.suo
+*.log
+.env
+.env.*
+!.env.example
+*.pfx
+*.key
