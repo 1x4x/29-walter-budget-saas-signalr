@@ -110,11 +110,16 @@ app.MapPost("/api/auth/logout", async (HttpContext http) => {
     return Results.NoContent();
 }).RequireAuthorization();
 
-app.MapPost("/api/account/change-password", async (PasswordChangeRequest req, HttpContext http, JsonBudgetStore store, IPasswordHasher<AppUser> hasher) => {
+app.MapPost("/api/account/change-password", async (PasswordChangeRequest req, HttpContext http, JsonBudgetStore store, IPasswordHasher<AppUser> hasher, PresenceRegistry registry, Microsoft.AspNetCore.SignalR.IHubContext<BudgetHub> hub) => {
     if (string.IsNullOrWhiteSpace(req.CurrentPassword) || (req.NewPassword ?? "").Length is < 12 or > 200)
         return Results.BadRequest("New password must be 12–200 characters.");
     var changed = await store.ChangePasswordAsync(UserId(http.User), req.CurrentPassword, req.NewPassword!, hasher);
     if (changed is null) return Results.BadRequest("Current password was incorrect.");
+    foreach (var state in registry.ConnectionsForUser(changed.Id)) {
+        await hub.Clients.Client(state.ConnectionId).SendAsync("CredentialsChanged");
+        await hub.Groups.RemoveFromGroupAsync(state.ConnectionId, state.WorkspaceId);
+        registry.Remove(state.ConnectionId);
+    }
     await SignIn(http, changed);
     return Results.NoContent();
 }).RequireAuthorization().RequireRateLimiting("auth");
