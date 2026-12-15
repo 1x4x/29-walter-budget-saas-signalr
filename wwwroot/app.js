@@ -87,27 +87,61 @@ function drawCards(root,budgets,readonly){for(const b of budgets){const canEdit=
    const summary=el('div','summary');for(const [label,key] of [['Total costs','costs'],['Total paid','paid']]){const r=el('div','summary-row'),left=el('span','muted',label),right=el('strong');right.dataset['total'+(key==='costs'?'Costs':'Paid')]='';r.append(left,right);if(key==='paid'&&canEdit)left.append(action('↻','reset','Reset paid costs',()=>{if(confirm('Reset paid expenses in '+b.name+'?'))op({type:'resetPaid',budgetId:b.id},true)}));summary.append(r)}
    const sumRow=el('div','total-row');sumRow.append(el('strong','','Total sum'));const sum=el('strong');sum.dataset.totalSum='';sumRow.append(sum);box.append(summary,sumRow);root.append(box);totals(box,b)}
 }
-function scheduleOp(key,payload){clearTimeout(scheduled.get(key));$('#save-status').textContent='Unsaved changes';scheduled.set(key,setTimeout(()=>{scheduled.delete(key);op(payload)},280))}
-function flush(){for(const [key,t] of scheduled){clearTimeout(t);scheduled.delete(key);const payload=inputOps.get(key);inputOps.delete(key);if(payload)op(payload)} }
+const inputOps=new Map();
+function scheduleOp(key,payload){
+  inputOps.set(key,payload);
+  clearTimeout(scheduled.get(key));
+  $('#save-status').textContent='Unsaved changes';
+  scheduled.set(key,setTimeout(()=>sendScheduled(key),280));
+}
+function sendScheduled(key){
+  scheduled.delete(key);
+  const payload=inputOps.get(key);
+  inputOps.delete(key);
+  if(payload)op(payload);
+}
+function flush(){
+  for(const [key,timer] of scheduled){
+    clearTimeout(timer);
+    sendScheduled(key);
+  }
+}
 let commitQueue=Promise.resolve();
-async function op(payload,structural=false){if(!workspace||workspace.role==='Viewer')return;const wsId=workspace.id;pending++;$('#save-status').textContent='Saving…';
-  // Serialize writes from this browser; server performs atomic per-field updates.
-  commitQueue=commitQueue.catch(()=>{}).then(async()=>{try{
+async function op(payload,structural=false){
+  if(!workspace||workspace.role==='Viewer')return;
+  const wsId=workspace.id;
+  pending++;
+  $('#save-status').textContent='Saving…';
+  // Serialize writes from this browser. Server applies atomic item-level operations.
+  commitQueue=commitQueue.catch(()=>{}).then(async()=>{
+    try{
       await request('/api/workspaces/'+wsId+'/operations','POST',payload);
       $('#save-status').textContent='Saved';
-    }catch(e){$('#save-status').textContent='Save failed';toast(e.message)}
-    finally{pending--;if(structural||(!pending&&!document.activeElement?.matches('.budget input')))await syncLater()}});
+    }catch(e){
+      $('#save-status').textContent='Save failed';
+      toast(e.message);
+    }finally{
+      pending--;
+      if(structural||(!pending&&!document.activeElement?.matches('.budget input')))syncLater();
+    }
+  });
   return commitQueue;
 }
 let syncTimer;
-function syncLater(){clearTimeout(syncTimer);syncTimer=setTimeout(async()=>{if(!workspace||pending){writing=true;return}try{const focused=!!document.activeElement?.matches('.budget input');await fetchBoard(!focused);if(!focused){await loadHistory();renderMembers()}}catch(e){toast(e.message)}},180)}
-// On blur, commit the most recent field value immediately and then accept remote updates.
-document.addEventListener('focusout',ev=>{if(ev.target.matches('.budget input')){const input=ev.target;syncLater()}});
-function flushKey(key){const entry=scheduled.get(key);if(!entry)return;clearTimeout(entry);scheduled.delete(key);if(inputOps.has(key))op(inputOps.get(key));inputOps.delete(key)}
-const inputOps=new Map();
-const oldSchedule=scheduleOp;
-scheduleOp=function(key,payload){inputOps.set(key,payload);clearTimeout(scheduled.get(key));$('#save-status').textContent='Unsaved changes';scheduled.set(key,setTimeout(()=>{scheduled.delete(key);const p=inputOps.get(key);inputOps.delete(key);if(p)op(p)},280))};
-
+function syncLater(){
+  clearTimeout(syncTimer);
+  syncTimer=setTimeout(async()=>{
+    if(!workspace||pending){writing=true;return}
+    try{
+      const focused=!!document.activeElement?.matches('.budget input');
+      await fetchBoard(!focused);
+      if(!focused){await loadHistory();renderMembers()}
+    }catch(e){toast(e.message)}
+  },180);
+}
+document.addEventListener('focusout',ev=>{
+  if(ev.target.matches('.budget input')){flush();syncLater()}
+});
 function renderMembers(){const root=$('#members');root.replaceChildren();for(const m of workspace.members){const row=el('div','member');const avatar=el('span','avatar',(m.displayName||'?')[0].toUpperCase());const info=el('div');info.append(el('strong','',m.displayName),el('small','muted',m.email+' · '+m.role));row.append(avatar,info);if(workspace.role==='Owner'&&m.role!=='Owner')row.append(action('×','danger mini','Remove member',async()=>{if(!confirm('Remove '+m.displayName+'?'))return;try{await request('/api/workspaces/'+workspace.id+'/members/'+m.userId,'DELETE');await loadWorkspaces(workspace.id)}catch(e){toast(e.message)}}));root.append(row)}
   $('#invite-form').hidden=workspace.role!=='Owner';
 }
