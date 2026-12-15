@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.SignalR;
 using WalterBudget;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -14,7 +15,7 @@ builder.Services.AddSignalR(o => { o.MaximumReceiveMessageSize = 4096; });
 builder.Services.AddSingleton<JsonBudgetStore>();
 builder.Services.AddSingleton<PresenceRegistry>();
 builder.Services.AddSingleton<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
-builder.Services.AddAntiforgery(options => { options.HeaderName = "X-CSRF-TOKEN"; options.Cookie.Name = builder.Environment.IsDevelopment() ? "WalterCSRF.Dev" : "__Host-WalterCSRF"; options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always; options.Cookie.SameSite = SameSiteMode.Strict; });
+builder.Services.AddAntiforgery(options => { options.HeaderName = "X-CSRF-TOKEN"; options.Cookie.Name = builder.Environment.IsDevelopment() ? "WalterCSRF.Dev" : "__Host-WalterCSRF"; options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always; options.Cookie.SameSite = SameSiteMode.Strict; options.Cookie.Path = "/"; });
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options => {
         options.Cookie.Name = "WalterBudget.Auth";
@@ -50,6 +51,7 @@ if (!app.Environment.IsDevelopment()) { app.UseHsts(); app.UseHttpsRedirection()
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseRouting();
+app.UseWebSockets();
 app.Use(async (http, next) => {
     if (http.Request.Path.StartsWithSegments("/hubs") && http.WebSockets.IsWebSocketRequest) {
         var origin = http.Request.Headers.Origin.ToString();
