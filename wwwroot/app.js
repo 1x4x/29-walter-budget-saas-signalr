@@ -25,6 +25,7 @@ $('#auth-form').onsubmit=async ev=>{ev.preventDefault();$('#auth-error').textCon
   await request(path,'POST',{email:$('#email').value,displayName:$('#display-name').value,password:$('#password').value});
   $('#password').value='';await session();await start();
 }catch(e){$('#auth-error').textContent=e.message}finally{$('#auth-submit').disabled=false}};
+$('#copy-user-id').onclick=async()=>{if(!user)return;try{await navigator.clipboard.writeText(user.id);toast('Account ID copied. Share it only with people you want to collaborate with.')}catch{prompt('Copy your account ID:',user.id)}};
 $('#logout').onclick=async()=>{try{await request('/api/auth/logout','POST');await session();showAuth()}catch(e){toast(e.message)}};
 $('#create-workspace').onclick=async()=>{const name=prompt('New workspace name:');if(!name?.trim())return;try{const ws=await request('/api/workspaces','POST',{name:name.trim()});await loadWorkspaces(ws.id)}catch(e){toast(e.message)}};
 $('#workspace-select').onchange=()=>openWorkspace($('#workspace-select').value);
