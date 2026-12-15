@@ -31,7 +31,7 @@ $('#workspace-select').onchange=()=>openWorkspace($('#workspace-select').value);
 $('#add-budget').onclick=()=>op({type:'addBudget'},true);
 $('#history-month').onchange=showHistory;
 $('#admin-refresh').onclick=loadAdmin;
-$('#invite-form').onsubmit=async ev=>{ev.preventDefault();try{await request('/api/workspaces/'+workspace.id+'/members','POST',{email:$('#invite-email').value,role:$('#invite-role').value});$('#invite-email').value='';await loadWorkspaces(workspace.id);toast('Member added.')}catch(e){toast(e.message)}};
+$('#invite-form').onsubmit=async ev=>{ev.preventDefault();try{await request('/api/workspaces/'+workspace.id+'/members','POST',{userId:$('#invite-email').value,role:$('#invite-role').value});$('#invite-email').value='';await loadWorkspaces(workspace.id);toast('Member added.')}catch(e){toast(e.message)}};
 
 async function start(){showApp();await loadWorkspaces()}
 async function loadWorkspaces(prefer){workspaces=await request('/api/workspaces');const select=$('#workspace-select');select.replaceChildren();for(const w of workspaces)select.add(new Option(w.name,w.id));
@@ -69,7 +69,7 @@ function drawCards(root,budgets,readonly){for(const b of budgets){const canEdit=
    const sumRow=el('div','total-row');sumRow.append(el('strong','','Total sum'));const sum=el('strong');sum.dataset.totalSum='';sumRow.append(sum);box.append(summary,sumRow);root.append(box);totals(box,b)}
 }
 function scheduleOp(key,payload){clearTimeout(scheduled.get(key));$('#save-status').textContent='Unsaved changes';scheduled.set(key,setTimeout(()=>{scheduled.delete(key);op(payload)},280))}
-function flush(){for(const [key,t] of scheduled){clearTimeout(t);scheduled.delete(key)}/* input blur commits the latest value separately */ }
+function flush(){for(const [key,t] of scheduled){clearTimeout(t);scheduled.delete(key);const payload=inputOps.get(key);inputOps.delete(key);if(payload)op(payload)} }
 let commitQueue=Promise.resolve();
 async function op(payload,structural=false){if(!workspace||workspace.role==='Viewer')return;const wsId=workspace.id;pending++;$('#save-status').textContent='Saving…';
   // Serialize writes from this browser; server performs atomic per-field updates.
@@ -83,7 +83,7 @@ async function op(payload,structural=false){if(!workspace||workspace.role==='Vie
 let syncTimer;
 function syncLater(){clearTimeout(syncTimer);syncTimer=setTimeout(async()=>{if(!workspace||pending||document.activeElement?.matches('.budget input')){writing=true;return}try{await fetchBoard(true);await loadHistory();renderMembers()}catch(e){toast(e.message)}},180)}
 // On blur, commit the most recent field value immediately and then accept remote updates.
-document.addEventListener('focusout',ev=>{if(ev.target.matches('.budget input')){const input=ev.target;const timerKey=input.dataset.saveKey;if(timerKey)flushKey(timerKey);syncLater()}});
+document.addEventListener('focusout',ev=>{if(ev.target.matches('.budget input')){const input=ev.target;syncLater()}});
 function flushKey(key){const entry=scheduled.get(key);if(!entry)return;clearTimeout(entry);scheduled.delete(key);if(inputOps.has(key))op(inputOps.get(key));inputOps.delete(key)}
 const inputOps=new Map();
 const oldSchedule=scheduleOp;
