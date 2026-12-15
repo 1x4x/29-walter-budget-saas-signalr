@@ -69,4 +69,18 @@ path="$tmp/data/workspaces/$ws.json"
 jq --arg m "$lastmonth" '.month=$m' "$path" >"$path.tmp" && mv "$path.tmp" "$path"
 test "$(curl -sf -b "$jar1" "$base/api/workspaces/$ws/board" | jq -r '.budgets[0].items[1].paid')" = false
 test "$(curl -sf -b "$jar1" "$base/api/workspaces/$ws/history" | jq -r --arg m "$lastmonth" '.[$m][0].items[1].paid')" = true
-echo "Smoke tests passed: registration, CSRF, tenant isolation, read-only membership, payment persistence and month rollover."
+# Account export excludes password hash and includes owned financial data.
+exported="$(curl -sf -b "$jar1" "$base/api/account/export")"
+test "$(echo "$exported" | jq -r '.ownedWorkspaces | length')" -ge 1
+if echo "$exported" | grep -q passwordHash; then echo "Password hash exposed in export"; exit 1; fi
+
+# Changing the password revokes an older authentication cookie.
+cp "$jar1" "$tmp/old.cookies"
+change='{"currentPassword":"long-test-password-123!","newPassword":"even-longer-test-password-456!"}'
+curl -sf -b "$jar1" -c "$jar1" -H "Content-Type: application/json" -H "X-CSRF-TOKEN: $csrf1" -d "$change" "$base/api/account/change-password" >/dev/null
+old_session="$(session old "$tmp/old.cookies")"
+test "$(echo "$old_session" | jq -r '.user')" = null
+new_session="$(session alice "$jar1")"
+test "$(echo "$new_session" | jq -r '.user.id')" != null
+
+echo "Smoke tests passed: registration, CSRF, tenant isolation, sharing roles, payment persistence, month rollover, export and password rotation."
