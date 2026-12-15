@@ -41,7 +41,7 @@ public sealed class BudgetItem {
 public sealed record RegisterRequest(string? Email, string? DisplayName, string? Password);
 public sealed record LoginRequest(string? Email, string? Password);
 public sealed record NameRequest(string? Name);
-public sealed record InviteRequest(string? Email, string? Role);
+public sealed record InviteRequest(string? UserId, string? Role);
 public sealed record PlanRequest(string? Plan);
 public sealed record BudgetOperation(string? Type, string? BudgetId, string? ItemId, string? Value, decimal? Amount, bool? Paid);
 public sealed record OperationResult(bool Success, int Status = 200, string Error = "", long Revision = 0);
