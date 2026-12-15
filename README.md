@@ -1,1 +1,107 @@
-# 29-walter-budget-saas-signalr
+# 🐸 Walter Budget SaaS + SignalR
+
+**Your Money · Your Future.** A glossy emerald-green multi-user budgeting application powered by **C# / ASP.NET Core (.NET 10)**, **SignalR**, HTML/CSS/JavaScript and **JSON files as the database**.
+
+> **Development milestone — not production-ready or a finished commercial SaaS.** Core accounts, private workspaces, member roles, budget management, live cursors and monthly payment snapshots are implemented. Automatic billing, email verification, password recovery, MFA, audit logs, browser testing, and production hardening are not yet implemented.
+
+![Walter Budget SaaS dashboard illustration](docs/dashboard-preview.svg)
+
+*Illustrative preview, not a screenshot captured from a running browser.*
+
+## Features
+
+| Feature | Implementation |
+| --- | --- |
+| 👤 Accounts | Register/sign in/out with ASP.NET Core password hashing and secure cookie auth |
+| 🏢 Workspaces | A private workspace per new user; owners can create additional ones |
+| 🔒 Tenants | Server-side workspace access checks on every API endpoint and SignalR hub connection |
+| 👥 Sharing | Owner adds a registered user **by account ID**, with Editor or Viewer access |
+| 🖱️ SignalR | Live named cursors, online presence, and budget-update notifications |
+| ✏️ Budget editing | Add/remove/rename budgets, add/remove items (20 per budget), amounts and paid checkboxes |
+| 💰 Totals | Income minus expenses, total expenses and total paid displayed in SEK |
+| 📅 Monthly history | Archive the previous recorded month and reset paid flags for the new month |
+| 💾 JSON | Account metadata and each workspace stored in separate private JSON files |
+| 💎 SaaS plans | Free / Pro / Team limits; plans assigned manually by server-configured admin |
+| 🛡️ Protection | Password hashing, anti-forgery headers on API writes, login rate limiting, role enforcement |
+| 🧪 CI | GitHub Actions build and HTTP smoke test workflow included |
+
+## Run locally
+
+Requires the **.NET 10 SDK**.
+
+```bash
+git clone https://github.com/1x4x/29-walter-budget-saas-signalr.git
+cd 29-walter-budget-saas-signalr
+dotnet restore
+dotnet run
+```
+
+Open **http://localhost:5110** (launch profile). Create an account with a password of at least 12 characters. Its default workspace contains the original sample salary, rent and electricity budget.
+
+## Realtime collaboration
+
+Both collaborators must register. The owner adds the collaborator by clicking **Copy my ID** on the collaborator's account and entering that ID in **Workspace members**. Email ownership is not verified yet, so sharing by an email address is intentionally not enabled. The owner can grant **Editor** or **Viewer** access.
+
+The SignalR hub authenticates each browser and checks its workspace permission. Cursors and online status are visible to other users of that same workspace. Field edits are saved through individual backend operations, which broadcast change notifications; connected clients refetch the shared board. Different fields do not replace the entire board, but **simultaneous changes to the same field use last-write-wins**, not character-level merge. Cursor locations are proportional to each person's viewport, so they're approximate on different screen sizes.
+
+## Monthly payments and historical rent comparisons
+
+The backend uses the **Europe/Stockholm** calendar month. At the first API access in a new month, it copies the previous month into history and unchecks expenses for the current month; names and amounts carry forward. Old snapshots are read-only and preserve their original values even if rent later increases. Free users can view the last three archived months; Pro and Team users can view all months. No history is invented for months in which the app wasn't used.
+
+## Plans
+
+| Plan | Budgets per workspace | Members per workspace | Visible history |
+| --- | ---: | ---: | --- |
+| Free | 10 | 2 | Last 3 archived months |
+| Pro | 25 | 5 | All |
+| Team | 100 | 20 | All |
+
+Every budget supports up to 20 items. **Plan changes are administrative; no payment checkout or subscription billing is connected.**
+
+## Superadmin
+
+Sign in, click **Copy my ID**, and set the environment variable `WALTER_ADMIN_USER_ID` on the server to that account ID, then restart it. This enables the admin panel to inspect counts/workspaces and assign plans. Admin privileges **cannot** be obtained by passing a URL parameter or registering an unverified email.
+
+## Private JSON database
+
+Data is stored at `App_Data/accounts.json` and `App_Data/workspaces/{workspaceId}.json`. Set `WALTER_DATA_DIR` to an absolute, private, writable server directory if you prefer another location. The folder is gitignored and is not in the publicly served `wwwroot`.
+
+JSON writes use a process-local lock and temporary-file replacement. **Use exactly one application instance** with local persistent storage; running multiple server processes against this directory can cause lost updates. Back up the data folder regularly, secure filesystem permissions and test restoration.
+
+## Docker
+
+```bash
+docker build -t walter-budget-saas .
+docker run --rm -p 8080:8080 -v walter-budget-data:/app/App_Data walter-budget-saas
+```
+
+For Internet deployment, terminate HTTPS at a properly configured reverse proxy and review forwarded-header trust settings. This is a starting point, not a production-hardened setup. Horizontal scaling would require different persistence and a SignalR backplane.
+
+## Tests
+
+```bash
+dotnet build -c Release
+bash tests/smoke.sh
+```
+
+The test checks registration, CSRF, workspace isolation, read-only sharing, saving paid costs and month rollover. The `.github/workflows/ci.yml` workflow is configured to perform these checks on pushes to `main`.
+
+**Verification status:** This implementation has not been successfully compiled or exercised in a browser in my current environment. Check the GitHub Actions run and address any errors before hosting real financial records.
+
+## Project structure
+
+```text
+Program.cs                    API endpoints, authentication, cookies and CSRF
+Models.cs                     Users, workspaces, budgets, payments and requests
+JsonBudgetStore.cs            Isolated JSON persistence and monthly snapshots
+BudgetHub.cs                  SignalR workspace presence and cursors
+wwwroot/index.html            Website structure
+wwwroot/site.css              Glossy emerald UI
+wwwroot/app.js                Frontend and native SignalR WebSocket JSON protocol client
+wwwroot/walter-budget-logo.jpg Original Walter Budget favicon
+tests/smoke.sh                HTTP integration smoke tests
+.github/workflows/ci.yml      .NET 10 build and verification
+Dockerfile                    Single-instance server container
+```
+
+The original Walter Budget repository has **not** been modified by this implementation.
