@@ -5,6 +5,7 @@ public sealed class AppUser {
     public string Email { get; set; } = "";
     public string DisplayName { get; set; } = "";
     public string PasswordHash { get; set; } = "";
+    public string SecurityStamp { get; set; } = Guid.NewGuid().ToString("N");
 }
 public sealed class Workspace {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -40,6 +41,7 @@ public sealed class BudgetItem {
 }
 public sealed record RegisterRequest(string? Email, string? DisplayName, string? Password);
 public sealed record LoginRequest(string? Email, string? Password);
+public sealed record PasswordChangeRequest(string? CurrentPassword, string? NewPassword);
 public sealed record NameRequest(string? Name);
 public sealed record InviteRequest(string? UserId, string? Role);
 public sealed record PlanRequest(string? Plan);
