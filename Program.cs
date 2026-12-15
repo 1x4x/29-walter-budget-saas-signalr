@@ -115,12 +115,15 @@ app.MapPost("/api/account/change-password", async (PasswordChangeRequest req, Ht
         return Results.BadRequest("New password must be 12–200 characters.");
     var changed = await store.ChangePasswordAsync(UserId(http.User), req.CurrentPassword, req.NewPassword!, hasher);
     if (changed is null) return Results.BadRequest("Current password was incorrect.");
-    foreach (var state in registry.ConnectionsForUser(changed.Id)) {
-        await hub.Clients.Client(state.ConnectionId).SendAsync("CredentialsChanged");
-        await hub.Groups.RemoveFromGroupAsync(state.ConnectionId, state.WorkspaceId);
-        registry.Remove(state.ConnectionId);
-    }
+    var sockets = registry.ConnectionsForUser(changed.Id);
     await SignIn(http, changed);
+    http.Response.OnCompleted(async () => {
+        foreach (var state in sockets) {
+            await hub.Clients.Client(state.ConnectionId).SendAsync("CredentialsChanged");
+            await hub.Groups.RemoveFromGroupAsync(state.ConnectionId, state.WorkspaceId);
+            registry.Remove(state.ConnectionId);
+        }
+    });
     return Results.NoContent();
 }).RequireAuthorization().RequireRateLimiting("auth");
 
