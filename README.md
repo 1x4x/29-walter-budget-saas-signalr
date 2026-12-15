@@ -23,6 +23,7 @@
 | 💾 JSON | Account metadata and each workspace stored in separate private JSON files |
 | 💎 SaaS plans | Free / Pro / Team limits; plans assigned manually by server-configured admin |
 | 🛡️ Protection | Password hashing, anti-forgery headers on API writes, login rate limiting, role enforcement |
+| 🔑 Account security | Password changes revoke existing login cookies and active SignalR memberships; private JSON export |
 | 🧪 CI | GitHub Actions build and HTTP smoke test workflow included |
 
 ## Run locally
@@ -47,6 +48,16 @@ The SignalR hub authenticates each browser and checks its workspace permission. 
 ## Monthly payments and historical rent comparisons
 
 The backend uses the **Europe/Stockholm** calendar month. At the first API access in a new month, it copies the previous month into history and unchecks expenses for the current month; names and amounts carry forward. Old snapshots are read-only and preserve their original values even if rent later increases. Free users can view the last three archived months; Pro and Team users can view all months. No history is invented for months in which the app wasn't used.
+
+## Import an existing Walter Budget JSON database
+
+You can preserve older budgets and archived payment history from your previous standalone Walter Budget installation. Register a user in the SaaS **first**, stop the server, back up the entire `App_Data` directory, then run:
+
+```bash
+python3 scripts/import_legacy.py /path/to/old/Data/payment-ledger.json App_Data your@email.com --overwrite
+```
+
+This selects the first workspace you own, backs up the existing workspace JSON, creates new stable budget/item IDs and imports amounts, paid flags and historical snapshots. It also accepts the older `budgets.json` array format. Restart the server after import. Only run this script on a trusted local server with the app stopped; the legacy file may contain private finances.
 
 ## Plans
 
@@ -84,7 +95,7 @@ dotnet build -c Release
 bash tests/smoke.sh
 ```
 
-The test checks registration, CSRF, workspace isolation, read-only sharing, saving paid costs and month rollover. The `.github/workflows/ci.yml` workflow is configured to perform these checks on pushes to `main`.
+The test checks registration, CSRF, workspace isolation, read-only sharing, saving paid costs, month rollover, JSON export and password-rotation session revocation. The `.github/workflows/ci.yml` workflow is configured to perform these checks on pushes to `main`.
 
 **Verification status:** This implementation has not been successfully compiled or exercised in a browser in my current environment. Check the GitHub Actions run and address any errors before hosting real financial records.
 
@@ -99,6 +110,7 @@ wwwroot/index.html            Website structure
 wwwroot/site.css              Glossy emerald UI
 wwwroot/app.js                Frontend and native SignalR WebSocket JSON protocol client
 wwwroot/walter-budget-logo.jpg Original Walter Budget favicon
+scripts/import_legacy.py      Offline migration from the original JSON format
 tests/smoke.sh                HTTP integration smoke tests
 .github/workflows/ci.yml      .NET 10 build and verification
 Dockerfile                    Single-instance server container
