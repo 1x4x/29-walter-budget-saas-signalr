@@ -13,6 +13,7 @@ public sealed class PresenceRegistry {
     public ConnectionState? Remove(string id) => _connections.TryRemove(id, out var value) ? value : null;
     public object[] Snapshot(string workspace) => _connections.Values.Where(x => x.WorkspaceId == workspace)
         .Select(x => (object)new { x.ConnectionId, x.UserId, x.Name }).ToArray();
+    public ConnectionState[] ConnectionsForUser(string userId) => _connections.Values.Where(x => x.UserId == userId).ToArray();
     public string[] ConnectionsFor(string workspace, string userId) => _connections.Values
         .Where(x => x.WorkspaceId == workspace && x.UserId == userId).Select(x => x.ConnectionId).ToArray();
 }
