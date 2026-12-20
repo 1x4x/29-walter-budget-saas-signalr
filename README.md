@@ -18,7 +18,8 @@
 | 👥 Sharing | Owner adds a registered user **by account ID**, with Editor or Viewer access |
 | 🖱️ SignalR | Live named cursors, online presence, and budget-update notifications |
 | ✏️ Budget editing | Add/remove/rename budgets, add/remove items (20 per budget), amounts and paid checkboxes |
-| 💰 Totals | Income minus expenses, total expenses and total paid displayed in SEK |
+| ↕️ Item order | Drag items or use the arrow keys to reorder them within a budget |
+| 💰 Totals | Total Income, Total costs, Total paid and Total sum in SEK |
 | 📅 Monthly history | Archive the previous recorded month and reset paid flags for the new month |
 | 💾 JSON | Account metadata and each workspace stored in separate private JSON files |
 | 💎 SaaS plans | Free / Pro / Team limits; plans assigned manually by server-configured admin |
@@ -38,6 +39,25 @@ dotnet run
 ```
 
 Open **http://localhost:5110** (launch profile). Create an account with a password of at least 12 characters. Its default workspace contains the original sample salary, rent and electricity budget.
+
+## Working with budget items
+
+Enter income as a positive amount and costs as negative amounts. Each budget updates its totals as you edit.
+
+| Summary | What it includes |
+| --- | --- |
+| **Total Income** | All positive amounts |
+| **Total costs** | All expenses, shown as a positive amount |
+| **Total paid** | Only expenses marked as paid |
+| **Total sum** | Total Income minus Total costs |
+
+Marking an expense as paid changes **Total paid**. The expense is already included in **Total costs**, so **Total sum** stays the same.
+
+### Reorder items
+
+Owners and editors can drag the **⠿** handle beside an item up or down within the same budget. With a keyboard, press **Tab** to focus the handle, then press **↑** or **↓** to move the item one position at a time.
+
+The new order saves automatically and syncs with other people viewing the workspace. Viewers and anyone browsing archived months see the saved order without drag handles.
 
 ## Realtime collaboration
 
