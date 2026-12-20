@@ -44,12 +44,15 @@ async function fetchBoard(force=false){if(!workspace)return;const id=workspace.i
   board={month:next.month,revision:next.revision,budgets:next.budgets};
   $('#month-label').textContent='Current month · '+board.month;$('#plan-badge').textContent=workspace.plan.toUpperCase()+' PLAN';$('#add-budget').disabled=workspace.role==='Viewer'||board.budgets.length>=workspace.maxBudgets;
   if(!force && (pending>0 || document.activeElement?.matches('.budget input'))){patchVisible();writing=true;return}
+  if($('#boards .dragging')){writing=true;return}
+  const focused=document.activeElement?.closest('#boards .grip')?.parentElement.dataset.itemId;
   renderBudgets();writing=false;
+  if(focused)$('#boards [data-item-id="'+CSS.escape(focused)+'"] .grip')?.focus();
 }
 async function loadHistory(){if(!workspace)return;const id=workspace.id;history=await request('/api/workspaces/'+id+'/history');const s=$('#history-month'), prev=s.value;s.replaceChildren();const months=Object.keys(history).sort().reverse();if(!months.length)s.add(new Option('No archived months yet',''));for(const m of months)s.add(new Option(m,m));if(months.includes(prev))s.value=prev;showHistory()}
 function showHistory(){const month=$('#history-month').value;const root=$('#history-boards');root.replaceChildren();if(!history[month]?.length){root.append(el('p','muted','Your first monthly snapshot will appear when the calendar month changes.'));return}drawCards(root,history[month],true)}
-function summaryFor(b){const costs=b.items.filter(i=>i.amount<0).reduce((s,i)=>s-i.amount,0);const paid=b.items.filter(i=>i.amount<0&&i.paid).reduce((s,i)=>s-i.amount,0);const total=b.items.reduce((s,i)=>s+i.amount,0);return {costs,paid,total}}
-function totals(box,b){const s=summaryFor(b);box.querySelector('[data-total-costs]').textContent=money(s.costs);box.querySelector('[data-total-paid]').textContent=money(s.paid);const sum=box.querySelector('[data-total-sum]');sum.textContent=money(s.total);sum.className=s.total<0?'negative':'positive'}
+function summaryFor(b){const income=b.items.filter(i=>i.amount>0).reduce((s,i)=>s+i.amount,0);const costs=b.items.filter(i=>i.amount<0).reduce((s,i)=>s-i.amount,0);const paid=b.items.filter(i=>i.amount<0&&i.paid).reduce((s,i)=>s-i.amount,0);const total=b.items.reduce((s,i)=>s+i.amount,0);return {income,costs,paid,total}}
+function totals(box,b){const s=summaryFor(b);box.querySelector('[data-total-income]').textContent=money(s.income);box.querySelector('[data-total-costs]').textContent=money(s.costs);box.querySelector('[data-total-paid]').textContent=money(s.paid);const sum=box.querySelector('[data-total-sum]');sum.textContent=money(s.total);sum.className=s.total<0?'negative':'positive'}
 function renderBudgets(){const root=$('#boards');root.replaceChildren();drawCards(root,board.budgets,false)}
 function patchVisible(){
   // Update unrelated live fields without stealing a collaborator's keyboard focus.
@@ -69,6 +72,50 @@ function patchVisible(){
 }
 function field(value,label,css,disabled,onChange){const e=el('input',css);e.value=value;e.setAttribute('aria-label',label);e.disabled=disabled;if(onChange){e.addEventListener('input',()=>onChange(e.value));e.addEventListener('blur',()=>{flush();if(writing)syncLater()})}return e}
 function action(text,cls,title,fn){const b=el('button',cls,text);b.type='button';b.title=title;b.setAttribute('aria-label',title);b.onclick=fn;return b}
+function enableReordering(list,budgetId){
+  let drag;
+  const rows=()=>Array.from(list.children);
+  function save(row){
+    rows().forEach((r,n)=>r.querySelector('.item-name').setAttribute('aria-label','Item '+(n+1)+' name'));
+    op({type:'moveItem',budgetId,itemId:row.dataset.itemId,value:row.nextElementSibling?.dataset.itemId||''},true);
+  }
+  list.onkeydown=e=>{
+    if(!e.target.matches('.grip')||!['ArrowUp','ArrowDown'].includes(e.key)||drag)return;
+    e.preventDefault();
+    const row=e.target.parentElement, up=e.key==='ArrowUp';
+    const target=up?row.previousElementSibling:row.nextElementSibling;
+    if(!target)return;
+    list.insertBefore(row,up?target:target.nextElementSibling);
+    e.target.focus();
+    save(row);
+  };
+  list.onpointerdown=e=>{
+    if(drag||!e.target.matches('.grip')||e.button!==0||!e.isPrimary)return;
+    const row=e.target.parentElement;
+    list.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,row,next:row.nextElementSibling};
+    row.classList.add('dragging');
+  };
+  list.onpointermove=e=>{
+    if(drag?.id!==e.pointerId)return;
+    const {row}=drag;
+    const next=rows().find(r=>{
+      const rect=r.getBoundingClientRect();
+      return r!==row&&e.clientY<rect.top+rect.height/2;
+    })||null;
+    if(next!==row.nextElementSibling)list.insertBefore(row,next);
+    if(e.clientY<40||e.clientY>innerHeight-40)window.scrollBy(0,e.clientY<40?-14:14);
+  };
+  list.onpointerup=list.onlostpointercapture=list.onpointercancel=e=>{
+    if(drag?.id!==e.pointerId)return;
+    const {row,next}=drag;
+    drag=null;
+    row.classList.remove('dragging');
+    if(e.type!=='pointerup')list.insertBefore(row,next);
+    else if(row.nextElementSibling!==next)save(row);
+    if(writing)syncLater();
+  };
+}
 function drawCards(root,budgets,readonly){for(const b of budgets){const canEdit=!readonly&&workspace.role!=='Viewer';const box=el('section','budget glass'), head=el('div','budget-head');box.dataset.budgetId=b.id;const budgetName=field(b.name,'Budget name','budget-name',!canEdit,value=>{b.name=value;scheduleOp('budget:'+b.id,{type:'renameBudget',budgetId:b.id,value})});budgetName.dataset.budgetName='';head.append(budgetName);if(canEdit)head.append(action('×','danger round','Remove budget',()=>{if(confirm('Delete '+b.name+' and all items?'))op({type:'removeBudget',budgetId:b.id},true)}));box.append(head);
    const itemList=el('div','items');b.items.forEach((i,j)=>{const row=el('div','item-row'),index=el('span','item-index',String(j+1));row.dataset.itemId=i.id;
      const title=field(i.name,'Item '+(j+1)+' name','item-name',!canEdit,value=>{i.name=value;scheduleOp('item-name:'+i.id,{type:'renameItem',budgetId:b.id,itemId:i.id,value})});
@@ -79,12 +126,18 @@ function drawCards(root,budgets,readonly){for(const b of budgets){const canEdit=
         scheduleOp('item-amount:'+i.id,{type:'setAmount',budgetId:b.id,itemId:i.id,amount:i.amount});
      });amount.dataset.itemAmount='';amount.inputMode='decimal';amount.placeholder='0';
      const check=el('input','paid-check');check.type='checkbox';check.checked=!!i.paid;check.hidden=i.amount>=0;check.disabled=!canEdit||i.amount>=0;check.setAttribute('aria-label','Mark '+(i.name||'item')+' paid');check.onchange=()=>{i.paid=check.checked;totals(box,b);op({type:'setPaid',budgetId:b.id,itemId:i.id,paid:i.paid})};
-     row.append(index,title,amount,check);
+     if(canEdit&&b.items.length>1){
+       const grip=action('⠿','item-index grip','Drag to reorder or use ↑ and ↓',null);
+       grip.setAttribute('aria-label','Reorder '+(i.name||'item '+(j+1))+' with up or down arrows');
+       row.append(grip);
+     }else row.append(index);
+     row.append(title,amount,check);
      if(canEdit)row.append(action('×','danger mini','Remove item',()=>{if((i.name||i.amount)&&!confirm('Delete '+(i.name||'this item')+'?'))return;op({type:'removeItem',budgetId:b.id,itemId:i.id},true)}));
      else row.append(el('span'));itemList.append(row)});
+   if(canEdit)enableReordering(itemList,b.id);
    box.append(itemList);
    if(canEdit)box.append(action('+ Add item ('+b.items.length+'/20)','add-item','Add income or cost item',()=>op({type:'addItem',budgetId:b.id},true)));
-   const summary=el('div','summary');for(const [label,key] of [['Total costs','costs'],['Total paid','paid']]){const r=el('div','summary-row'),left=el('span','muted',label),right=el('strong');right.dataset['total'+(key==='costs'?'Costs':'Paid')]='';r.append(left,right);if(key==='paid'&&canEdit)left.append(action('↻','reset','Reset paid costs',()=>{if(confirm('Reset paid expenses in '+b.name+'?'))op({type:'resetPaid',budgetId:b.id},true)}));summary.append(r)}
+   const summary=el('div','summary');for(const [label,key] of [['Total Income','income'],['Total costs','costs'],['Total paid','paid']]){const r=el('div','summary-row'),left=el('span','muted',label),right=el('strong');right.dataset['total'+key[0].toUpperCase()+key.slice(1)]='';r.append(left,right);if(key==='paid'&&canEdit)left.append(action('↻','reset','Reset paid costs',()=>{if(confirm('Reset paid expenses in '+b.name+'?'))op({type:'resetPaid',budgetId:b.id},true)}));summary.append(r)}
    const sumRow=el('div','total-row');sumRow.append(el('strong','','Total sum'));const sum=el('strong');sum.dataset.totalSum='';sumRow.append(sum);box.append(summary,sumRow);root.append(box);totals(box,b)}
 }
 const inputOps=new Map();

@@ -3,3 +3,8 @@
 .account-panel{margin-top:24px;padding:24px}.account-panel p{max-width:680px}.password-form{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-top:18px}.password-form label{display:flex;flex-direction:column;gap:7px;min-width:210px;color:#a8c8ae;font-size:12px}.password-form input{background:#04120b;color:var(--white);border:1px solid #356249;padding:12px 13px;border-radius:9px;min-width:200px}.password-form button{height:44px}
 
 .brand-mark{overflow:hidden}.brand-mark img{display:block;width:100%;height:100%;object-fit:cover;border-radius:13px}
+
+.item-row .grip{touch-action:none;user-select:none;cursor:grab;width:24px;height:34px;margin-left:-6px;padding:0;background:transparent;border:0;border-radius:6px;color:#99bfa6;font-size:19px}
+.item-row .grip:hover,.grip:focus-visible{background:#245539;color:var(--green)}
+.item-row.dragging{background:#18432b;box-shadow:inset 0 0 0 1px var(--green)}
+.items:has(.dragging),.dragging .grip{cursor:grabbing}

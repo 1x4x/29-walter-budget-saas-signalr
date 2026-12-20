@@ -237,6 +237,15 @@ public sealed class JsonBudgetStore {
                     if (budget.Items.Count >= 20) return new(false, 400, "Maximum 20 items per budget.");
                     budget.Items.Add(new BudgetItem());
                     break;
+                case "moveItem":
+                    if (budget is null || item is null) return new(false, 404, "Item not found.");
+                    // Value is the next item's ID, or empty to append.
+                    if (op.Value is null || op.Value == item.Id) return new(false, 400, "Invalid destination.");
+                    var before = budget.Items.FirstOrDefault(i => i.Id == op.Value);
+                    if (op.Value.Length > 0 && before is null) return new(false, 409, "Destination item no longer exists.");
+                    budget.Items.Remove(item);
+                    budget.Items.Insert(before is null ? budget.Items.Count : budget.Items.IndexOf(before), item);
+                    break;
                 case "removeItem":
                     if (budget is null || item is null) return new(false, 404, "Item not found.");
                     budget.Items.Remove(item);
