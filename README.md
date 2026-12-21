@@ -1,12 +1,17 @@
 # 🐸 Walter Budget SaaS + SignalR
 
-**Your Money · Your Future.** A glossy emerald-green multi-user budgeting application powered by **C# / ASP.NET Core (.NET 10)**, **SignalR**, HTML/CSS/JavaScript and **JSON files as the database**.
+Track income, plan expenses and see which bills are paid. Share a workspace with family or teammates and watch changes appear live. Each budget has its own balance in Swedish kronor (SEK).
 
-> **Development milestone — not production-ready or a finished commercial SaaS.** Core accounts, private workspaces, member roles, budget management, live cursors and monthly payment snapshots are implemented. Automatic billing, email verification, password recovery, MFA, audit logs, browser testing, and production hardening are not yet implemented.
+[Open Walter Budget](https://walter-budget-signalr.walters.nu/) · [Run locally](#run-locally) · [Budget guide](#working-with-budget-items) · [Docker](#docker) · [Tests](#tests)
 
-![Walter Budget SaaS dashboard illustration](docs/dashboard-preview.svg)
+![Walter Budget dashboard showing Home, Daily life, Winter trip and Studio budgets with income, costs, payments and balances](docs/dashboard.jpg)
 
-*Illustrative preview, not a screenshot captured from a running browser.*
+*Desktop dashboard with fictional sample data. All screenshots come from the running app.*
+
+**Built with** ASP.NET Core (.NET 10), SignalR, HTML, CSS and JavaScript. The server stores workspace data in private JSON files.
+
+> [!IMPORTANT]
+> This project is in development. Production hardening, automated billing, email verification, password recovery, MFA, audit logs and automated browser tests are still pending.
 
 ## Features
 
@@ -42,6 +47,8 @@ Open **http://localhost:5110** (launch profile). Create an account with a passwo
 
 ## Working with budget items
 
+<img align="right" width="245" src="docs/mobile-budget.jpg" alt="Mobile Home budget with drag handles and paid checkboxes for rent and electricity">
+
 Enter income as a positive amount and costs as negative amounts. Each budget updates its totals as you edit.
 
 | Summary | What it includes |
@@ -53,7 +60,12 @@ Enter income as a positive amount and costs as negative amounts. Each budget upd
 
 Marking an expense as paid changes **Total paid**. The expense is already included in **Total costs**, so **Total sum** stays the same.
 
-### Reorder items
+**Example from the mobile view**
+The Home budget has 36,000 kr in income and 13,524 kr in costs. That leaves **22,476 kr**. Rent and electricity are paid, leaving **674 kr** in unpaid bills for internet and insurance.
+
+<br clear="all">
+
+### ↕️ Reorder items
 
 Owners and editors can drag the **⠿** handle beside an item up or down within the same budget. With a keyboard, press **Tab** to focus the handle, then press **↑** or **↓** to move the item one position at a time.
 
@@ -61,11 +73,19 @@ The new order saves automatically and syncs with other people viewing the worksp
 
 ## Realtime collaboration
 
-Both collaborators must register. The owner adds the collaborator by clicking **Copy my ID** on the collaborator's account and entering that ID in **Workspace members**. Email ownership is not verified yet, so sharing by an email address is intentionally not enabled. The owner can grant **Editor** or **Viewer** access.
+1. **👤 Collaborator** — Register, sign in and select **Copy my ID**. Send the ID to the workspace owner.
+2. **🔑 Owner** — Open **Workspace members**, paste the account ID and choose **Editor** or **Viewer**.
+3. **🤝 Both** — Open the shared workspace. The online count and named cursors show who is working on the board.
+
+Editors can change amounts, mark payments and reorder items. Viewers have read-only access. Invitations use account IDs because email addresses are unverified.
 
 The SignalR hub authenticates each browser and checks its workspace permission. Cursors and online status are visible to other users of that same workspace. Field edits are saved through individual backend operations, which broadcast change notifications; connected clients refetch the shared board. Different fields do not replace the entire board, but **simultaneous changes to the same field use last-write-wins**, not character-level merge. Cursor locations are proportional to each person's viewport, so they're approximate on different screen sizes.
 
 ## Monthly payments and historical rent comparisons
+
+Select a month in **Payment history** to compare earlier amounts with the current budget. In this example, rent rose from 11,500 kr in November to 12,000 kr in December. The archived card keeps November’s amount and payment status.
+
+![November payment history showing the read-only Home and Daily life budgets and the month selector](docs/history.jpg)
 
 The backend uses the **Europe/Stockholm** calendar month. At the first API access in a new month, it copies the previous month into history and unchecks expenses for the current month; names and amounts carry forward. Old snapshots are read-only and preserve their original values even if rent later increases. Free users can view the last three archived months; Pro and Team users can view all months. No history is invented for months in which the app wasn't used.
 
@@ -117,7 +137,7 @@ bash tests/smoke.sh
 
 The test checks registration, CSRF, workspace isolation, read-only sharing, saving paid costs, month rollover, JSON export and password-rotation session revocation. The `.github/workflows/ci.yml` workflow is configured to perform these checks on pushes to `main`.
 
-**Verification status:** This implementation has not been successfully compiled or exercised in a browser in my current environment. Check the GitHub Actions run and address any errors before hosting real financial records.
+**Local verification** — The .NET 10 Release build passed with zero warnings and errors. Chrome checks covered income totals, marking a new expense as paid, drag-and-drop, keyboard reordering, live updates across two tabs and persistence after reload. These browser checks are separate from the HTTP smoke tests.
 
 ## Project structure
 
@@ -131,6 +151,7 @@ wwwroot/site.css              Glossy emerald UI
 wwwroot/app.js                Frontend and native SignalR WebSocket JSON protocol client
 wwwroot/walter-budget-logo.jpg Original Walter Budget favicon
 scripts/import_legacy.py      Offline migration from the original JSON format
+docs/                         Dashboard, mobile and payment history screenshots
 tests/smoke.sh                HTTP integration smoke tests
 .github/workflows/ci.yml      .NET 10 build and verification
 Dockerfile                    Single-instance server container
