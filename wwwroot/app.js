@@ -41,9 +41,26 @@ async function loadWorkspaces(prefer){workspaces=await request('/api/workspaces'
   const wanted=prefer||workspace?.id;const target=workspaces.some(w=>w.id===wanted)?wanted:workspaces[0]?.id;if(target){select.value=target;await openWorkspace(target)}else{board=null;workspace=null;$('#boards').replaceChildren();toast('No available workspaces. Create one to begin.')}}
 async function openWorkspace(id){closeLive();workspace=workspaces.find(w=>w.id===id);if(!workspace)return;$('#workspace-select').value=id;await fetchBoard(true);await loadHistory();renderMembers();if(user?.isAdmin)await loadAdmin();openLive(id)}
 async function fetchBoard(force=false){if(!workspace)return;const id=workspace.id;const next=await request('/api/workspaces/'+id+'/board');if(workspace?.id!==id)return;workspace=next.workspace;
+  if(!force && (pending || scheduled.size || $('#boards .dragging'))){
+    writing=true;
+    syncLater();
+    return;
+  }
+  const editing=!force && document.activeElement?.matches('#boards input');
+  if(editing){
+    // Existing input handlers close over these objects. Keep their references during live edits.
+    const cards=new Map(board.budgets.map(b=>[b.id,b]));
+    next.budgets=next.budgets.map(incoming=>{
+      const current=cards.get(incoming.id);
+      if(!current)return incoming;
+      const items=new Map(current.items.map(i=>[i.id,i]));
+      const updated=incoming.items.map(i=>Object.assign(items.get(i.id)??{},i));
+      return Object.assign(current,incoming,{items:updated});
+    });
+  }
   board={month:next.month,revision:next.revision,budgets:next.budgets};
   $('#month-label').textContent='Current month · '+board.month;$('#plan-badge').textContent=workspace.plan.toUpperCase()+' PLAN';$('#add-budget').disabled=workspace.role==='Viewer'||board.budgets.length>=workspace.maxBudgets;
-  if(!force && (pending>0 || document.activeElement?.matches('.budget input'))){patchVisible();writing=true;return}
+  if(editing){patchVisible();writing=true;return}
   if($('#boards .dragging')){writing=true;return}
   const focused=document.activeElement?.closest('#boards .grip')?.parentElement.dataset.itemId;
   renderBudgets();writing=false;
@@ -187,7 +204,7 @@ function syncLater(){
     if(!workspace||pending){writing=true;return}
     try{
       const focused=!!document.activeElement?.matches('.budget input');
-      await fetchBoard(!focused);
+      await fetchBoard(false);
       if(!focused){await loadHistory();renderMembers()}
     }catch(e){toast(e.message)}
   },180);
