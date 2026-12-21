@@ -2,7 +2,7 @@
 
 Track income, plan expenses and see which bills are paid. Share a workspace with family or teammates and watch changes appear live. Each budget has its own balance in Swedish kronor (SEK).
 
-[Open Walter Budget](https://walter-budget-signalr.walters.nu/) · [Run locally](#run-locally) · [Budget guide](#working-with-budget-items) · [Docker](#docker) · [Tests](#tests)
+[Open Walter Budget](https://walter-budget-signalr.walters.nu/) · [Run locally](#run-locally) · [Budget guide](#working-with-budget-items) · [Duplicate a budget](#duplicate-a-budget) · [Publish for IIS](#publish-for-iis) · [Docker](#docker) · [Tests](#tests)
 
 ![Walter Budget dashboard showing Home, Daily life, Winter trip and Studio budgets with income, costs, payments and balances](docs/dashboard.jpg)
 
@@ -22,7 +22,9 @@ Track income, plan expenses and see which bills are paid. Share a workspace with
 | 🔒 Tenants | Server-side workspace access checks on every API endpoint and SignalR hub connection |
 | 👥 Sharing | Owner adds a registered user **by account ID**, with Editor or Viewer access |
 | 🖱️ SignalR | Live named cursors, online presence, and budget-update notifications |
-| ✏️ Budget editing | Add/remove/rename budgets, add/remove items (20 per budget), amounts and paid checkboxes |
+| ✏️ Budget editing | Create, rename, duplicate or delete budgets. Track up to 20 items per budget |
+| Budget transfers | Export current budgets as JSON and import selected copies into another workspace |
+| Snapshots | Share a current or archived budget by email, Discord or text file |
 | ↕️ Item order | Drag items or use the arrow keys to reorder them within a budget |
 | 💰 Totals | Total Income, Total costs, Total paid and Total sum in SEK |
 | 📅 Monthly history | Archive the previous recorded month and reset paid flags for the new month |
@@ -45,6 +47,8 @@ dotnet run
 
 Open **http://localhost:5110** (launch profile). Create an account with a password of at least 12 characters. Its default workspace contains the original sample salary, rent and electricity budget.
 
+Sign-in persists across browser restarts. The cookie has a 30-day lifetime that renews with continued use. Choose **Log out** before leaving a shared device.
+
 ## Working with budget items
 
 <img align="right" width="245" src="docs/mobile-budget.jpg" alt="Mobile Home budget with drag handles and paid checkboxes for rent and electricity">
@@ -64,6 +68,18 @@ Marking an expense as paid changes **Total paid**. The expense is already includ
 The Home budget has 36,000 kr in income and 13,524 kr in costs. That leaves **22,476 kr**. Rent and electricity are paid, leaving **674 kr** in unpaid bills for internet and insurance.
 
 <br clear="all">
+
+### Duplicate a budget
+
+Use a copy to compare two plans, such as your current rent and the rent for a new apartment.
+
+1. Open the current month and select **Duplicate budget** at the bottom of the budget card.
+2. The copy appears immediately after the original with **(copy)** added to its name. Rename it and change the amounts you want to compare.
+3. All income and expense rows keep their order, names, amounts and paid checkboxes. To start with no payments marked, select **↻** beside **Total paid** on the copy and confirm.
+
+The copy has its own budget and item IDs. Editing or deleting it leaves the original unchanged. Owners and editors can duplicate current budgets until the workspace reaches its [plan limit](#plans). Viewers and archived months are read-only.
+
+To copy budgets between workspaces, use [export and import](#export-and-import-budgets).
 
 ### ↕️ Reorder items
 
@@ -136,6 +152,22 @@ Data is stored at `App_Data/accounts.json` and `App_Data/workspaces/{workspaceId
 
 JSON writes use a process-local lock and temporary-file replacement. **Use exactly one application instance** with local persistent storage; running multiple server processes against this directory can cause lost updates. Back up the data folder regularly, secure filesystem permissions and test restoration.
 
+## Publish for IIS
+
+Run this command from the project directory. Choose an empty output folder outside the source tree.
+
+```bash
+dotnet publish -c Release -o ../WalterBudget-publish
+```
+
+**Check the output for private data before uploading.** The publish folder can include local `App_Data` JSON files even though Git ignores them.
+
+1. Confirm the host supports ASP.NET Core on .NET 10 and WebSockets for live updates.
+2. Stop the site and back up the server’s data directory. If you use `WALTER_DATA_DIR`, back up that location.
+3. Upload the **contents** of the publish folder to the IIS application root using FTPS. Keep `web.config`, the application DLL and the `wwwroot` folder together.
+4. **For an existing site, skip local `App_Data` and preserve the server’s copy.** For a first deployment with existing budgets, transfer `accounts.json` and its matching `workspaces` directory together into the private data directory. Keep both outside the public `wwwroot` subfolder.
+5. Give the app write access to the data directory. Restart the site, sign in over HTTPS and check the budgets, payment marks and live connection.
+
 ## Docker
 
 ```bash
@@ -152,9 +184,9 @@ dotnet build -c Release
 bash tests/smoke.sh
 ```
 
-The test checks registration, CSRF, workspace isolation, read-only sharing, saving paid costs, month rollover, JSON export and password-rotation session revocation. The `.github/workflows/ci.yml` workflow is configured to perform these checks on pushes to `main`.
+The smoke test requires Bash, curl, jq and Python 3 with time zone data. It checks registration, CSRF, workspace isolation, read-only sharing, saving paid costs, month rollover, JSON export and import and password-rotation session revocation. The `.github/workflows/ci.yml` workflow is configured to perform these checks on pushes to `main`.
 
-**Local verification** — The .NET 10 Release build passed with zero warnings and errors. Chrome checks covered income totals, marking a new expense as paid, drag-and-drop, keyboard reordering, live updates across two tabs and persistence after reload. These browser checks are separate from the HTTP smoke tests.
+**Local verification** — The .NET 10 Release build passed with zero warnings and errors. Chrome checks covered independent edits to duplicated budgets, income totals, marking a new expense as paid, drag-and-drop, keyboard reordering, live updates across two tabs and persistence after reload. These browser checks are separate from the HTTP smoke tests.
 
 ## Project structure
 
