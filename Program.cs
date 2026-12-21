@@ -80,7 +80,6 @@ app.Use(async (http, next) => {
 });
 
 static string UserId(ClaimsPrincipal p) => p.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
-static string? Email(ClaimsPrincipal p) => p.FindFirstValue(ClaimTypes.Email);
 
 app.MapGet("/api/session", async (HttpContext http, IAntiforgery csrf, JsonBudgetStore store) => {
     var token = csrf.GetAndStoreTokens(http).RequestToken;

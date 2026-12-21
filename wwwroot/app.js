@@ -65,7 +65,7 @@ function patchVisible(){
       const title=row.querySelector('[data-item-name]'),amount=row.querySelector('[data-item-amount]'),check=row.querySelector('.paid-check');
       if(title&&document.activeElement!==title)title.value=i.name;
       if(amount&&document.activeElement!==amount){amount.value=i.amount===0?'':(i.amount>0?'+':'')+i.amount;amount.classList.toggle('negative',i.amount<0);amount.classList.toggle('positive',i.amount>=0)}
-      if(check&&document.activeElement!==check){check.checked=!!i.paid;check.hidden=i.amount>=0}
+      if(check&&document.activeElement!==check){check.checked=!!i.paid;check.hidden=i.amount>=0;check.disabled=workspace.role==='Viewer'||check.hidden}
     }
     totals(box,b);
   }
@@ -122,10 +122,10 @@ function drawCards(root,budgets,readonly){for(const b of budgets){const canEdit=
      title.dataset.itemName='';title.placeholder='Income or cost';
      const amount=field(i.amount===0?'':(i.amount>0?'+':'')+i.amount,'Amount for '+(i.name||'item '+(j+1)),'amount '+(i.amount<0?'negative':'positive'),!canEdit,value=>{
         const v=Number(value.trim().replace(',','.'));if(!Number.isFinite(v)||Math.abs(v)>1e12){amount.classList.add('invalid');return}
-        amount.classList.remove('invalid');i.amount=Math.round(v*100)/100;if(i.amount>=0)i.paid=false;amount.classList.toggle('negative',i.amount<0);amount.classList.toggle('positive',i.amount>=0);check.checked=i.paid;check.hidden=i.amount>=0;totals(box,b);
+        amount.classList.remove('invalid');i.amount=Math.round(v*100)/100;if(i.amount>=0)i.paid=false;amount.classList.toggle('negative',i.amount<0);amount.classList.toggle('positive',i.amount>=0);check.checked=i.paid;check.hidden=i.amount>=0;check.disabled=!canEdit||check.hidden;totals(box,b);
         scheduleOp('item-amount:'+i.id,{type:'setAmount',budgetId:b.id,itemId:i.id,amount:i.amount});
      });amount.dataset.itemAmount='';amount.inputMode='decimal';amount.placeholder='0';
-     const check=el('input','paid-check');check.type='checkbox';check.checked=!!i.paid;check.hidden=i.amount>=0;check.disabled=!canEdit||i.amount>=0;check.setAttribute('aria-label','Mark '+(i.name||'item')+' paid');check.onchange=()=>{i.paid=check.checked;totals(box,b);op({type:'setPaid',budgetId:b.id,itemId:i.id,paid:i.paid})};
+     const check=el('input','paid-check');check.type='checkbox';check.checked=!!i.paid;check.hidden=i.amount>=0;check.disabled=!canEdit||i.amount>=0;check.setAttribute('aria-label','Mark '+(i.name||'item')+' paid');check.onchange=()=>{flush();i.paid=check.checked;totals(box,b);op({type:'setPaid',budgetId:b.id,itemId:i.id,paid:i.paid})};
      if(canEdit&&b.items.length>1){
        const grip=action('⠿','item-index grip','Drag to reorder or use ↑ and ↓',null);
        grip.setAttribute('aria-label','Reorder '+(i.name||'item '+(j+1))+' with up or down arrows');
