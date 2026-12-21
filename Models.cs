@@ -45,5 +45,7 @@ public sealed record PasswordChangeRequest(string? CurrentPassword, string? NewP
 public sealed record NameRequest(string? Name);
 public sealed record InviteRequest(string? UserId, string? Role);
 public sealed record PlanRequest(string? Plan);
-public sealed record BudgetOperation(string? Type, string? BudgetId, string? ItemId, string? Value, decimal? Amount, bool? Paid);
+public sealed record BudgetOperation(string? Type, string? BudgetId, string? ItemId, string? Value, decimal? Amount, bool? Paid, List<ImportCard>? Budgets = null);
+public sealed record ImportCard(string? Name, List<ImportItem>? Items);
+public sealed record ImportItem(string? Name, decimal? Amount, bool? Paid);
 public sealed record OperationResult(bool Success, int Status = 200, string Error = "", long Revision = 0);

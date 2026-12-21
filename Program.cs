@@ -22,7 +22,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.Cookie.HttpOnly = true;
         options.Cookie.SameSite = SameSiteMode.Strict;
         options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
-        options.ExpireTimeSpan = TimeSpan.FromDays(7);
+        options.ExpireTimeSpan = TimeSpan.FromDays(30);
         options.SlidingExpiration = true;
         options.LoginPath = "/";
         options.Events.OnValidatePrincipal = async ctx => {
@@ -33,6 +33,12 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
             if (current is null || stamp != current.SecurityStamp) {
                 ctx.RejectPrincipal();
                 await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            } else if (!ctx.Properties.IsPersistent) {
+                // Upgrade valid browser-session cookies without requiring another login.
+                ctx.Properties.IsPersistent = true;
+                ctx.Properties.IssuedUtc = DateTimeOffset.UtcNow;
+                ctx.Properties.ExpiresUtc = ctx.Properties.IssuedUtc + ctx.Options.ExpireTimeSpan;
+                ctx.ShouldRenew = true;
             }
         };
         options.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = 401; return Task.CompletedTask; };
@@ -195,7 +201,8 @@ static async Task SignIn(HttpContext http, AppUser user) {
         new Claim(ClaimTypes.Email, user.Email),
         new Claim("security-stamp", user.SecurityStamp)
     }, CookieAuthenticationDefaults.AuthenticationScheme);
-    await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
+    await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity),
+        new AuthenticationProperties { IsPersistent = true });
 }
 
 public partial class Program { }

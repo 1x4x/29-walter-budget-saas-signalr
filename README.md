@@ -71,6 +71,23 @@ Owners and editors can drag the **⠿** handle beside an item up or down within 
 
 The new order saves automatically and syncs with other people viewing the workspace. Viewers and anyone browsing archived months see the saved order without drag handles.
 
+## Share a budget by email or Discord
+
+Select **↗ Share budget** on a current or archived card. Review the month, individual amounts, payment status and totals before sending. The message contains a snapshot of that card. It includes no workspace link and does not update after sending.
+
+- **Email draft** opens your email app with the message filled in. Choose a recipient and send.
+- **Copy for Discord** copies formatted text. Paste it into a DM or channel. For longer budgets, copy and send each numbered part in order.
+- **Share via…** opens the device share menu when supported. Choose Discord if it appears there.
+- **Download text file** saves the full message for attaching to an email or chat.
+
+## Export and import budgets
+
+1. Choose **Export budgets** above the current budgets to download the workspace’s current cards as JSON. This file excludes account details and history. Store it privately because it contains financial data.
+2. Open the destination workspace and choose **Import budgets**. Select a budget JSON file or an **Export account JSON** file.
+3. Review the source months and totals. Select the cards you want and choose **Import selected**.
+
+Owners and editors can add copies up to the workspace plan limit. Copies retain item order, amounts and paid marks, even across months. Importing the same file twice creates duplicates. Existing cards, archived history and workspace access stay unchanged.
+
 ## Realtime collaboration
 
 1. **👤 Collaborator** — Register, sign in and select **Copy my ID**. Send the ID to the workspace owner.

@@ -63,6 +63,20 @@ curl -sf -b "$jar2" "$base/api/workspaces/$ws/board" >/dev/null
 readonly_status="$(curl -s -o /dev/null -w '%{http_code}' -b "$jar2" -H "Content-Type: application/json" -H "X-CSRF-TOKEN: $csrf2" -d '{"type":"addBudget"}' "$base/api/workspaces/$ws/operations")"
 test "$readonly_status" = 403
 
+# Import a copy without reusing IDs or changing payment state.
+copy="$(curl -sf -b "$jar1" "$base/api/workspaces/$ws/board" | jq -c '{type:"importBudgets",budgets:[.budgets[0]]}')"
+import_budget() {
+  curl -s -o /dev/null -w '%{http_code}' -b "$1" -H "Content-Type: application/json" -H "X-CSRF-TOKEN: $2" -d "$3" "$base/api/workspaces/$ws/operations"
+}
+test "$(import_budget "$jar2" "$csrf2" "$copy")" = 403
+invalid="$(echo "$copy" | jq -c '.budgets += [{name:"Invalid", items:[{name:"Income",amount:10,paid:true}]}]')"
+test "$(import_budget "$jar1" "$csrf1" "$invalid")" = 400
+test "$(import_budget "$jar1" "$csrf1" "$copy")" = 200
+curl -sf -b "$jar1" "$base/api/workspaces/$ws/board" | jq -e '
+  .budgets | length == 5 and (.[0].id != .[-1].id) and
+  (.[0].items[1].id != .[-1].items[1].id) and
+  ((.[0].items | map(del(.id))) == (.[-1].items | map(del(.id))))' >/dev/null
+
 # Simulate previous month on disk, then read the board to trigger rollover.
 lastmonth="$(python3 -c 'from datetime import datetime,timedelta;from zoneinfo import ZoneInfo;d=datetime.now(ZoneInfo("Europe/Stockholm")).replace(day=1)-timedelta(days=1);print(d.strftime("%Y-%m"))')"
 path="$tmp/data/workspaces/$ws.json"

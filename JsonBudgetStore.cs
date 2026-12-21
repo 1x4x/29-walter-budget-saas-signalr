@@ -218,9 +218,42 @@ public sealed class JsonBudgetStore {
             var book = await BookUnsafe(ws);
             var budget = book.Budgets.FirstOrDefault(b => b.Id == op.BudgetId);
             var item = budget?.Items.FirstOrDefault(i => i.Id == op.ItemId);
+            var quota = ws.Plan switch { "Team" => 100, "Pro" => 25, _ => 10 };
             switch (op.Type) {
+                case "importBudgets":
+                    if (op.Budgets is not { Count: > 0 }) return new(false, 400, "Select a budget to import.");
+                    if (op.Budgets.Count > quota - book.Budgets.Count)
+                        return new(false, 400, "Not enough space in this workspace. Select fewer budgets.");
+                    var copies = new List<BudgetCard>();
+                    foreach (var source in op.Budgets) {
+                        if (source?.Name is null || source.Name.Length > 100 || source.Items is not { Count: <= 20 })
+                            return new(false, 400, "Invalid budget name or item count.");
+                        var copy = new BudgetCard { Name = source.Name };
+                        foreach (var entry in source.Items) {
+                            if (entry?.Name is null || entry.Name.Length > 200 || entry.Amount is not decimal amount ||
+                                amount is < -1000000000000m or > 1000000000000m || decimal.Round(amount, 2) != amount ||
+                                entry.Paid is null || (entry.Paid.Value && amount >= 0))
+                                return new(false, 400, "Invalid item name, amount or paid status.");
+                            copy.Items.Add(new BudgetItem { Name = entry.Name, Amount = amount, Paid = entry.Paid.Value });
+                        }
+                        copies.Add(copy);
+                    }
+                    book.Budgets.AddRange(copies);
+                    break;
+                case "duplicateBudget":
+                    if (budget is null) return new(false, 404, "Budget not found.");
+                    if (book.Budgets.Count >= quota) return new(false, 400, "Budget limit reached for your plan.");
+                    const string suffix = " (copy)";
+                    var length = Math.Min(budget.Name.Length, 100 - suffix.Length);
+                    if (length > 0 && char.IsHighSurrogate(budget.Name[length - 1])) length--;
+                    book.Budgets.Insert(book.Budgets.IndexOf(budget) + 1, new BudgetCard {
+                        Name = budget.Name[..length] + suffix,
+                        Items = budget.Items.Select(row => new BudgetItem {
+                            Name = row.Name, Amount = row.Amount, Paid = row.Paid
+                        }).ToList()
+                    });
+                    break;
                 case "addBudget":
-                    var quota = ws.Plan switch { "Team" => 100, "Pro" => 25, _ => 10 };
                     if (book.Budgets.Count >= quota) return new(false, 400, "Budget limit reached for your plan.");
                     book.Budgets.Add(new BudgetCard { Name = "Budget " + (book.Budgets.Count + 1), Items = Enumerable.Range(0, 9).Select(_ => new BudgetItem()).ToList() });
                     break;

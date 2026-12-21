@@ -6,7 +6,7 @@
 <header class="topbar"><div class="brand"><div class="brand-mark"><img src="/walter-budget-logo.jpg" alt="" width="44" height="44"></div><div><strong>WALTER <em>BUDGET</em></strong><small>YOUR MONEY · YOUR FUTURE</small></div></div>
 <div class="top-actions" id="top-actions" hidden><span class="live" id="live-indicator">● Connecting</span><span id="who"></span><button class="ghost" id="copy-user-id" title="Copy your account ID">Copy my ID</button><button id="logout" class="ghost">Log out</button></div></header>
 <main>
-<section id="auth" class="auth-shell"><div class="auth-art"><span class="eyebrow">YOUR MONEY, YOUR FUTURE</span><h1>A better budget.<br><span>Better together.</span></h1><p>Plan your income, track monthly payments and collaborate live with the people you trust.</p><div class="pill-row"><span>✦ Private workspaces</span><span>↗ Live collaboration</span><span>◷ Payment history</span></div></div>
+<section id="auth" class="auth-shell" hidden><div class="auth-art"><span class="eyebrow">YOUR MONEY, YOUR FUTURE</span><h1>A better budget.<br><span>Better together.</span></h1><p>Plan your income, track monthly payments and collaborate live with the people you trust.</p><div class="pill-row"><span>✦ Private workspaces</span><span>↗ Live collaboration</span><span>◷ Payment history</span></div></div>
 <form id="auth-form" class="glass auth-card"><h2 id="auth-title">Welcome back</h2><p class="muted" id="auth-intro">Sign in to your private budgets.</p><label id="name-row" hidden>Display name<input id="display-name" autocomplete="name" maxlength="60"></label><label>Email<input id="email" autocomplete="email" inputmode="email" type="email" required maxlength="254"></label>
 <label>Password<input id="password" type="password" autocomplete="current-password" required minlength="12"></label>
 <button type="submit" class="primary wide" id="auth-submit">Sign in</button><p class="error" id="auth-error" role="alert"></p>
@@ -14,11 +14,36 @@
 <section id="dashboard" hidden>
 <div class="dashboard-title"><div><span class="eyebrow">PERSONAL FINANCES · LIVE COLLABORATION</span><h1>Budget <span>workspace.</span></h1><p class="muted" id="month-label"></p></div><div class="workspace-controls"><label>WORKSPACE<select id="workspace-select"></select></label><button id="create-workspace" class="ghost">+ Workspace</button></div></div>
 <div class="toolbar glass"><div class="online"><span class="glow-dot"></span><strong id="online-count">1 person online</strong><span class="muted">· Move your mouse to collaborate</span></div><div class="toolbar-actions"><span class="muted" id="save-status" role="status">Ready</span><button id="add-budget" class="primary">+ Add budget</button></div></div>
-<div class="section-header"><div><h2>Current budgets</h2><p class="muted">All amounts in SEK · Changes are saved automatically</p></div><span class="badge" id="plan-badge">FREE</span></div>
+<div class="section-header"><div><h2>Current budgets</h2><p class="muted">All amounts in SEK · Changes are saved automatically</p></div><div class="toolbar-actions">
+<button id="export-budgets" class="ghost" disabled>↓ Export budgets</button>
+<button id="import-budgets" class="ghost" disabled>↑ Import budgets</button>
+<input id="budget-file" type="file" accept=".json,application/json" hidden>
+<span class="badge" id="plan-badge">FREE</span></div></div>
+<dialog id="import-dialog" aria-labelledby="import-title">
+<h2 id="import-title">Import budgets</h2>
+<p id="import-info" class="muted"></p>
+<label class="choice"><input type="checkbox" id="select-all">Select all</label>
+<div id="import-list"></div>
+<p id="import-count" role="status"></p>
+<p id="import-error" class="error" role="alert"></p>
+<div class="toolbar-actions"><button class="ghost" id="cancel-import">Cancel</button><button class="primary" id="confirm-import">Import selected</button></div>
+</dialog>
 <div class="boards" id="boards"></div>
 <div class="lower-grid"><section class="glass history-panel"><div class="panel-title"><div><span class="eyebrow">MONTH BY MONTH</span><h2>Payment history</h2></div><select id="history-month" aria-label="Select past month"></select></div><p class="muted">Compare today's budget against archived amounts and payments. Past months are read-only.</p><div id="history-boards" class="history-boards"></div></section>
 <section class="glass members-panel"><div class="panel-title"><div><span class="eyebrow">SHARED ACCESS</span><h2>Workspace members</h2></div></div><div id="members"></div><form id="invite-form"><label>Registered user ID<input type="text" id="invite-email" required placeholder="Paste their account ID"></label><label>Access<select id="invite-role"><option value="Editor">Editor</option><option value="Viewer">Viewer</option></select></label><button type="submit" class="primary wide">Add member</button></form><p class="muted tiny">Only the owner can add members. Editors can change budgets; viewers cannot. Members must register and share their account ID. Email ownership is not yet verified.</p></section></div>
-<section class="glass account-panel"><div class="panel-title"><div><span class="eyebrow">MY ACCOUNT</span><h2>Security &amp; export</h2></div><button id="export-data" class="ghost">⬇ Export JSON</button></div><p class="muted">Change your password to revoke older login sessions. Download your account details and workspaces as JSON.</p><form id="password-form" class="password-form"><label>Current password<input type="password" id="old-password" required autocomplete="current-password"></label><label>New password (min. 12 characters)<input type="password" id="new-password" required minlength="12" maxlength="200" autocomplete="new-password"></label><button class="primary" type="submit">Change password</button></form></section>
+<section class="glass account-panel"><div class="panel-title"><div><span class="eyebrow">MY ACCOUNT</span><h2>Security &amp; export</h2></div><button id="export-data" class="ghost">⬇ Export account JSON</button></div><p class="muted">Change your password to revoke older login sessions. Download your account details and workspaces as JSON.</p><form id="password-form" class="password-form"><label>Current password<input type="password" id="old-password" required autocomplete="current-password"></label><label>New password (min. 12 characters)<input type="password" id="new-password" required minlength="12" maxlength="200" autocomplete="new-password"></label><button class="primary" type="submit">Change password</button></form></section>
 <section class="glass admin-panel" id="admin-panel" hidden><div class="panel-title"><div><span class="eyebrow">SUPERADMIN</span><h2>SaaS overview</h2></div><button class="ghost" id="admin-refresh">Refresh</button></div><div id="admin-summary"></div><div id="admin-workspaces"></div><p class="muted tiny">Plans are manually assigned. No automatic billing is enabled.</p></section>
 </section>
+<dialog id="share-budget-dialog" aria-labelledby="share-title">
+  <div class="panel-title"><h2 id="share-title">Share budget</h2><button class="ghost" id="close-share" aria-label="Close preview">×</button></div>
+  <p class="muted">Review the amounts below. Only this snapshot is shared. The recipient gets no workspace access.</p>
+  <textarea id="share-preview" readonly aria-label="Budget message"></textarea>
+  <div class="toolbar-actions">
+    <a class="primary" id="share-email">Email draft</a>
+    <button class="ghost" id="share-discord">Copy for Discord</button>
+    <button class="ghost" id="share-device" hidden>Share via…</button>
+  </div>
+  <p id="share-hint" class="muted" role="status"></p>
+  <button class="link-button" id="share-file">Download text file</button>
+</dialog>
 </main><div id="cursors" aria-hidden="true"></div><div id="toast" role="alert" aria-live="polite"></div><script src="/app.js" defer></script></body></html>

@@ -27,8 +27,139 @@ $('#auth-form').onsubmit=async ev=>{ev.preventDefault();$('#auth-error').textCon
 }catch(e){$('#auth-error').textContent=e.message}finally{$('#auth-submit').disabled=false}};
 $('#copy-user-id').onclick=async()=>{if(!user)return;try{await navigator.clipboard.writeText(user.id);toast('Account ID copied. Share it only with people you want to collaborate with.')}catch{prompt('Copy your account ID:',user.id)}};
 $('#password-form').onsubmit=async ev=>{ev.preventDefault();try{await request('/api/account/change-password','POST',{currentPassword:$('#old-password').value,newPassword:$('#new-password').value});$('#old-password').value='';$('#new-password').value='';await session();toast('Password updated; older sessions were revoked.')}catch(e){toast(e.message)}};
-$('#export-data').onclick=async()=>{try{const data=await request('/api/account/export');const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=el('a');a.href=url;a.download='walter-budget-export-'+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000)}catch(e){toast(e.message)}};
-$('#logout').onclick=async()=>{try{await request('/api/auth/logout','POST');await session();showAuth()}catch(e){toast(e.message)}};
+function downloadJson(data,filename){
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  const link=el('a');
+  link.href=url;
+  link.download=filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),5000);
+}
+$('#export-data').onclick=async()=>{
+  try{downloadJson(await request('/api/account/export'),'walter-budget-export-'+new Date().toISOString().slice(0,10)+'.json')}
+  catch(e){toast(e.message)}
+};
+
+// Only transfer budget content, never account information, permissions or source IDs.
+function portableCard(card){
+  if(typeof card?.name!=='string'||card.name.length>100||!Array.isArray(card.items)||card.items.length>20)
+    throw Error('Invalid budget. Check the name and the 20-item limit.');
+  const items=card.items.map(item=>{
+    if(typeof item?.name!=='string'||item.name.length>200||!Number.isFinite(item.amount)||
+       Math.abs(item.amount)>1e12||Number(item.amount.toFixed(2))!==item.amount||
+       typeof item.paid!=='boolean'||(item.paid&&item.amount>=0))
+      throw Error('Invalid item in '+card.name+'. Check the name, amount and paid status.');
+    return {name:item.name,amount:item.amount,paid:item.paid};
+  });
+  return {name:card.name,items};
+}
+$('#export-budgets').onclick=async()=>{
+  const id=workspace.id;
+  try{
+    flush();
+    await commitQueue;
+    if($('#save-status').textContent==='Save failed')throw Error('Save your changes before exporting.');
+    const snapshot=await request('/api/workspaces/'+id+'/board');
+    if(workspace?.id!==id)return;
+    const budgets=snapshot.budgets.map(portableCard);
+    downloadJson({month:snapshot.month,budgets},'walter-budgets-'+snapshot.month+'.json');
+  }catch(e){toast(e.message)}
+};
+
+const importDialog=$('#import-dialog'),fileInput=$('#budget-file');
+const selectAll=$('#select-all'),confirmImport=$('#confirm-import');
+let choices=[],destination=null;
+$('#import-budgets').onclick=()=>fileInput.click();
+$('#cancel-import').onclick=()=>importDialog.close();
+importDialog.onclose=()=>{
+  choices=[];
+  destination=null;
+  $('#import-list').replaceChildren();
+};
+function updateSelection(){
+  const count=choices.filter(c=>c.box.checked).length;
+  const room=Math.max(0,workspace.maxBudgets-board.budgets.length);
+  selectAll.checked=count===choices.length;
+  selectAll.indeterminate=count>0&&!selectAll.checked;
+  $('#import-count').textContent=count+' selected · '+room+' available slots';
+  $('#import-error').textContent=count>room?'Select fewer budgets or free up space first.':'';
+  confirmImport.disabled=!count||count>room;
+}
+selectAll.onchange=()=>{
+  for(const c of choices)c.box.checked=selectAll.checked;
+  updateSelection();
+};
+fileInput.onchange=async()=>{
+  const file=fileInput.files[0],id=workspace?.id;
+  fileInput.value='';
+  if(!file||!id)return;
+  try{
+    if(file.size>32*1024*1024)throw Error('Choose a JSON file smaller than 32 MB.');
+    const data=JSON.parse(await file.text());
+    if(workspace?.id!==id)return;
+    const groups=Array.isArray(data?.ownedWorkspaces)?data.ownedWorkspaces:[data];
+    const rows=[];
+    for(const group of groups){
+      if(!Array.isArray(group?.budgets))throw Error('Choose a Walter Budget JSON export.');
+      for(const card of group.budgets){
+        const budget=portableCard(card);
+        const box=el('input');
+        box.type='checkbox';
+        box.checked=true;
+        box.onchange=updateSelection;
+        const label=el('label','choice');
+        const source=[group.workspace?.name,group.month].filter(Boolean).join(' · ');
+        const text=el('span','',budget.name||'Untitled budget');
+        text.append(el('br'),el('small','muted',[source,budget.items.length+' items',money(summaryFor(budget).total)].filter(Boolean).join(' · ')));
+        label.append(box,text);
+        rows.push({budget,box,label});
+      }
+    }
+    if(!rows.length)throw Error('This file has no current budgets.');
+    destination=id;
+    choices=rows;
+    $('#import-list').replaceChildren(...rows.map(r=>r.label));
+    $('#import-info').textContent='Add copies to '+workspace.name+' for '+board.month+'. Existing budgets and history stay unchanged. Paid marks are kept.';
+    updateSelection();
+    importDialog.showModal();
+  }catch(e){toast(e instanceof SyntaxError?'Choose a valid JSON export.':e.message)}
+};
+confirmImport.onclick=async()=>{
+  const id=destination;
+  if(!id||workspace?.id!==id)return importDialog.close();
+  const budgets=choices.filter(c=>c.box.checked).map(c=>c.budget);
+  confirmImport.disabled=true;
+  try{
+    flush();
+    await commitQueue;
+    if(workspace?.id!==id||!importDialog.open)return;
+    await request('/api/workspaces/'+id+'/operations','POST',{type:'importBudgets',budgets});
+    importDialog.close();
+    toast('Imported '+budgets.length+(budgets.length===1?' budget.':' budgets.'));
+    syncLater();
+  }catch(e){
+    $('#import-error').textContent=e.message;
+    confirmImport.disabled=false;
+  }
+};
+
+$('#logout').onclick=async()=>{
+  const button=$('#logout');
+  button.disabled=true;
+  try{
+    flush();
+    await commitQueue;
+    await request('/api/auth/logout','POST');
+    // Discard the previous workspace and start with a fresh sign-in form and token.
+    closeLive();
+    location.reload();
+  }catch(e){
+    button.disabled=false;
+    toast(e.message);
+  }
+};
 $('#create-workspace').onclick=async()=>{const name=prompt('New workspace name:');if(!name?.trim())return;try{const ws=await request('/api/workspaces','POST',{name:name.trim()});await loadWorkspaces(ws.id)}catch(e){toast(e.message)}};
 $('#workspace-select').onchange=()=>openWorkspace($('#workspace-select').value);
 $('#add-budget').onclick=()=>op({type:'addBudget'},true);
@@ -59,6 +190,9 @@ async function fetchBoard(force=false){if(!workspace)return;const id=workspace.i
     });
   }
   board={month:next.month,revision:next.revision,budgets:next.budgets};
+  $('#export-budgets').disabled=!board.budgets.length;
+  $('#import-budgets').disabled=workspace.role==='Viewer';
+  if(importDialog.open&&destination!==id)importDialog.close();
   $('#month-label').textContent='Current month · '+board.month;$('#plan-badge').textContent=workspace.plan.toUpperCase()+' PLAN';$('#add-budget').disabled=workspace.role==='Viewer'||board.budgets.length>=workspace.maxBudgets;
   if(editing){patchVisible();writing=true;return}
   if($('#boards .dragging')){writing=true;return}
@@ -133,6 +267,90 @@ function enableReordering(list,budgetId){
     if(writing)syncLater();
   };
 }
+const shareDialog=$('#share-budget-dialog');
+const sharePreview=$('#share-preview');
+const shareHint=$('#share-hint');
+const discordButton=$('#share-discord');
+const shareDevice=$('#share-device');
+function budgetMessage(b,month){
+  const clean=value=>value.replace(/[\u0000-\u001f\u007f]+/g,' ').trim();
+  const title=(clean(b.name)||'Budget')+' · '+month;
+  const lines=[title,'Amounts in SEK',''];
+  b.items.forEach((item,index)=>{
+    const label=clean(item.name);
+    if(!label&&item.amount===0)return;
+    const status=item.amount<0?(item.paid?' · Paid':' · Unpaid'):'';
+    lines.push((label||'Item '+(index+1))+'  '+(item.amount>0?'+':'')+money(item.amount)+status);
+  });
+  const s=summaryFor(b);
+  lines.push('','Total Income    '+money(s.income),'Total costs     '+money(s.costs),
+    'Total paid      '+money(s.paid),'Total sum       '+money(s.total));
+  return {title,text:lines.join('\n')};
+}
+function discordMessages(text){
+  // Keep whole rows together and prevent names from triggering mentions or closing the code block.
+  const chunks=[];
+  let chunk='';
+  for(const line of text.replaceAll('`','ˋ').replaceAll('@','@\u200b').split('\n')){
+    if(chunk.length+line.length>1900){chunks.push(chunk);chunk=''}
+    chunk+=line+'\n';
+  }
+  chunks.push(chunk);
+  return chunks.map((part,n)=> (chunks.length>1?'Part '+(n+1)+'/'+chunks.length+'\n':'')+'```\n'+part+'```');
+}
+function openShare(b,month){
+  const {title,text}=budgetMessage(b,month);
+  const parts=discordMessages(text);
+  let index=0;
+  sharePreview.value=text;
+  sharePreview.scrollTop=0;
+  const mail=$('#share-email');
+  mail.href='mailto:?subject='+encodeURIComponent(title)+'&body='+encodeURIComponent(text.replaceAll('\n','\r\n'));
+  shareHint.textContent='Choose a recipient in your email app, or copy and paste into a Discord DM or channel.';
+  if(mail.href.length>1900)shareHint.textContent='Long message. If your email app cuts off the draft, attach the text file instead.';
+  function updateButton(){
+    discordButton.textContent=parts.length===1?'Copy for Discord':'Copy Discord part '+(index+1)+' of '+parts.length;
+  }
+  updateButton();
+  discordButton.onclick=async()=>{
+    const part=parts[index];
+    try{
+      await navigator.clipboard.writeText(part);
+      if(!shareDialog.open||sharePreview.value!==text)return;
+      const more=index+1<parts.length;
+      shareHint.textContent=more?'Copied part '+(index+1)+'. Paste it into Discord, then copy the next part.':'Copied. Paste into your Discord DM or channel and press Send.';
+      index=more?index+1:0;
+      updateButton();
+    }catch{
+      sharePreview.value=part;
+      sharePreview.select();
+      shareHint.textContent='Copy the selected text manually and paste it into Discord.';
+      index=(index+1)%parts.length;
+      updateButton();
+    }
+  };
+  shareDevice.hidden=typeof navigator.share!=='function';
+  shareDevice.onclick=async()=>{
+    try{await navigator.share({text})}
+    catch(e){if(e.name!=='AbortError')shareHint.textContent='Sharing unavailable. Use Email draft or Copy for Discord.'}
+  };
+  $('#share-file').onclick=()=>{
+    const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+    const a=el('a');
+    a.href=url;
+    a.download='budget-'+month+'.txt';
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),5000);
+  };
+  shareDialog.showModal();
+}
+$('#close-share').onclick=()=>shareDialog.close();
+shareDialog.onclose=()=>{
+  sharePreview.value='';
+  $('#share-email').removeAttribute('href');
+  discordButton.onclick=shareDevice.onclick=$('#share-file').onclick=null;
+};
+
 function drawCards(root,budgets,readonly){for(const b of budgets){const canEdit=!readonly&&workspace.role!=='Viewer';const box=el('section','budget glass'), head=el('div','budget-head');box.dataset.budgetId=b.id;const budgetName=field(b.name,'Budget name','budget-name',!canEdit,value=>{b.name=value;scheduleOp('budget:'+b.id,{type:'renameBudget',budgetId:b.id,value})});budgetName.dataset.budgetName='';head.append(budgetName);if(canEdit)head.append(action('×','danger round','Remove budget',()=>{if(confirm('Delete '+b.name+' and all items?'))op({type:'removeBudget',budgetId:b.id},true)}));box.append(head);
    const itemList=el('div','items');b.items.forEach((i,j)=>{const row=el('div','item-row'),index=el('span','item-index',String(j+1));row.dataset.itemId=i.id;
      const title=field(i.name,'Item '+(j+1)+' name','item-name',!canEdit,value=>{i.name=value;scheduleOp('item-name:'+i.id,{type:'renameItem',budgetId:b.id,itemId:i.id,value})});
@@ -155,7 +373,19 @@ function drawCards(root,budgets,readonly){for(const b of budgets){const canEdit=
    box.append(itemList);
    if(canEdit)box.append(action('+ Add item ('+b.items.length+'/20)','add-item','Add income or cost item',()=>op({type:'addItem',budgetId:b.id},true)));
    const summary=el('div','summary');for(const [label,key] of [['Total Income','income'],['Total costs','costs'],['Total paid','paid']]){const r=el('div','summary-row'),left=el('span','muted',label),right=el('strong');right.dataset['total'+key[0].toUpperCase()+key.slice(1)]='';r.append(left,right);if(key==='paid'&&canEdit)left.append(action('↻','reset','Reset paid costs',()=>{if(confirm('Reset paid expenses in '+b.name+'?'))op({type:'resetPaid',budgetId:b.id},true)}));summary.append(r)}
-   const sumRow=el('div','total-row');sumRow.append(el('strong','','Total sum'));const sum=el('strong');sum.dataset.totalSum='';sumRow.append(sum);box.append(summary,sumRow);root.append(box);totals(box,b)}
+   const sumRow=el('div','total-row');sumRow.append(el('strong','','Total sum'));const sum=el('strong');sum.dataset.totalSum='';sumRow.append(sum);box.append(summary,sumRow);
+   const month=readonly?$('#history-month').value:board.month;
+   if(canEdit){
+     const duplicate=action('Duplicate budget','share-budget','Duplicate budget',()=>{
+       flush();
+       op({type:'duplicateBudget',budgetId:b.id},true);
+     });
+     duplicate.disabled=board.budgets.length>=workspace.maxBudgets;
+     if(duplicate.disabled)duplicate.title='Budget limit reached for your plan';
+     box.append(duplicate);
+   }
+   box.append(action('↗ Share budget','share-budget','Share budget',()=>openShare(b,month)));
+   root.append(box);totals(box,b)}
 }
 const inputOps=new Map();
 function scheduleOp(key,payload){
